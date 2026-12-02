@@ -1,0 +1,87 @@
+# Generate Masthead.xcodeproj with `xcodegen` (brew install xcodegen). Edit this file, not the project.
+name: Masthead
+options:
+  bundleIdPrefix: com.tomarra
+  deploymentTarget:
+    iOS: "27.0"
+    macOS: "27.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    # Personal Apple team. Needed to run on devices, use the Keychain on macOS and ship to TestFlight.
+    DEVELOPMENT_TEAM: KXYM4B4J29  # personal account, not Cloudgate Studios
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: complete
+
+packages:
+  SiteKit: { path: Packages/SiteKit }
+  GitHubKit: { path: Packages/GitHubKit }
+  SyncEngine: { path: Packages/SyncEngine }
+  EditorKit: { path: Packages/EditorKit }
+  MediaKit: { path: Packages/MediaKit }
+  PreviewKit: { path: Packages/PreviewKit }
+
+targets:
+  Masthead:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources: [Masthead]
+    dependencies:
+      - package: SiteKit
+      - package: GitHubKit
+      - package: SyncEngine
+      - package: EditorKit
+      - package: MediaKit
+      - package: PreviewKit
+    entitlements:
+      path: Masthead/Masthead.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        # Gives the macOS build an app identifier, which the data-protection Keychain requires.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.tomarra.masthead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead
+        PRODUCT_NAME: Masthead
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Masthead
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  MastheadTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources: [MastheadTests]
+    dependencies:
+      - target: Masthead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead.tests
+        GENERATE_INFOPLIST_FILE: YES
+        # Multiplatform hosts live at different paths inside the .app on each platform.
+        TEST_HOST[sdk=macosx*]: "$(BUILT_PRODUCTS_DIR)/Masthead.app/Contents/MacOS/Masthead"
+        TEST_HOST[sdk=iphone*]: "$(BUILT_PRODUCTS_DIR)/Masthead.app/Masthead"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Masthead:
+    build:
+      targets:
+        Masthead: all
+        MastheadTests: [test]
+    test:
+      targets:
+        - MastheadTests

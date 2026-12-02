@@ -1,0 +1,292 @@
+import Foundation
+
+/// Token-authenticated GitHub REST and GraphQL client for one repository.
+public actor GitHubClient {
+    public let repository: Repository
+    private let token: String
+    private let transport: any HTTPTransport
+    private let apiURL: URL
+
+    /// The most recent rate-limit headers seen, for the polling budget.
+    public private(set) var rateLimit: RateLimit?
+
+    public init(
+        token: String,
+        repository: Repository = .site,
+        transport: any HTTPTransport = URLSessionTransport(),
+        apiURL: URL = URL(string: "https://api.github.com")!
+    ) {
+        self.token = token
+        self.repository = repository
+        self.transport = transport
+        self.apiURL = apiURL
+    }
+
+    // MARK: Account
+
+    /// Checks the token against the repo: does it see it, can it push, when does it expire.
+    public func repositoryAccess() async throws -> RepositoryAccess {
+        struct Response: Decodable {
+            struct Permissions: Decodable { let push: Bool? }
+            let full_name: String
+            let default_branch: String
+            let permissions: Permissions?
+        }
+        let (body, response) = try await rest("GET", repoPath(""))
+        let repo = try decode(Response.self, body)
+        return RepositoryAccess(
+            nameWithOwner: repo.full_name,
+            defaultBranch: repo.default_branch,
+            canPush: repo.permissions?.push ?? false,
+            tokenExpiresAt: Self.parseTokenExpiration(response.value(forHTTPHeaderField: "github-authentication-token-expiration"))
+        )
+    }
+
+    // MARK: Reading
+
+    /// The commit a branch points to.
+    public func branchHead(_ branch: String) async throws -> String {
+        struct Ref: Decodable {
+            struct Object: Decodable { let sha: String }
+            let object: Object
+        }
+        let (body, _) = try await rest("GET", repoPath("/git/ref/heads/\(Self.escapeRef(branch))"))
+        return try decode(Ref.self, body).object.sha
+    }
+
+    /// A directory's entries, such as `main:_posts`. Returns nil if the path doesn't exist.
+    public func tree(ref: String = "main", path: String) async throws -> Tree? {
+        struct Data: Decodable {
+            struct Repo: Decodable {
+                struct Object: Decodable { let oid: String; let entries: [TreeEntry]? }
+                let object: Object?
+            }
+            let repository: Repo
+        }
+        let query = """
+        query($owner: String!, $name: String!, $expression: String!) {
+          repository(owner: $owner, name: $name) {
+            object(expression: $expression) { ... on Tree { oid entries { name path type oid } } }
+          }
+        }
+        """
+        let data: Data = try await graphQL(query, variables: objectVariables(ref: ref, path: path))
+        guard let object = data.repository.object, let entries = object.entries else { return nil }
+        return Tree(oid: object.oid, entries: entries)
+    }
+
+    /// One file's text at a ref. Returns nil if the path doesn't exist.
+    public func blob(ref: String = "main", path: String) async throws -> Blob? {
+        struct Data: Decodable {
+            struct Repo: Decodable {
+                struct Object: Decodable { let oid: String; let byteSize: Int?; let isBinary: Bool?; let text: String? }
+                let object: Object?
+            }
+            let repository: Repo
+        }
+        let query = """
+        query($owner: String!, $name: String!, $expression: String!) {
+          repository(owner: $owner, name: $name) {
+            object(expression: $expression) { ... on Blob { oid byteSize isBinary text } }
+          }
+        }
+        """
+        let data: Data = try await graphQL(query, variables: objectVariables(ref: ref, path: path))
+        guard let object = data.repository.object, let size = object.byteSize else { return nil }
+        return Blob(oid: object.oid, byteSize: size, text: object.isBinary == true ? nil : object.text)
+    }
+
+    // MARK: Writing
+
+    /// Creates `branch` pointing at `sha`.
+    @discardableResult
+    public func createBranch(_ branch: String, from sha: String) async throws -> String {
+        struct Body: Encodable { let ref: String; let sha: String }
+        struct Ref: Decodable {
+            struct Object: Decodable { let sha: String }
+            let object: Object
+        }
+        do {
+            let (body, _) = try await rest("POST", repoPath("/git/refs"), json: Body(ref: "refs/heads/\(branch)", sha: sha))
+            return try decode(Ref.self, body).object.sha
+        } catch GitHubError.http(422, let message) where message.localizedCaseInsensitiveContains("already exists") {
+            throw GitHubError.branchExists
+        }
+    }
+
+    /// Commits file additions and deletions to a branch in one call.
+    ///
+    /// Fails with `.staleHead` when the branch no longer points at `expectedHeadOid`, so a sync never
+    /// overwrites work pushed from another device. A rename is an addition plus a deletion.
+    public func commit(
+        to branch: String,
+        expectedHeadOid: String,
+        headline: String,
+        body: String? = nil,
+        additions: [FileAddition] = [],
+        deletions: [String] = []
+    ) async throws -> Commit {
+        struct Data: Decodable {
+            struct Payload: Decodable {
+                struct C: Decodable { let oid: String; let url: URL }
+                let commit: C
+            }
+            let createCommitOnBranch: Payload?
+        }
+        let mutation = """
+        mutation($input: CreateCommitOnBranchInput!) {
+          createCommitOnBranch(input: $input) { commit { oid url } }
+        }
+        """
+        var message: [String: Any] = ["headline": headline]
+        if let body { message["body"] = body }
+        let input: [String: Any] = [
+            "branch": ["repositoryNameWithOwner": repository.nameWithOwner, "branchName": branch],
+            "expectedHeadOid": expectedHeadOid,
+            "message": message,
+            "fileChanges": [
+                "additions": additions.map { ["path": $0.path, "contents": $0.contents.base64EncodedString()] },
+                "deletions": deletions.map { ["path": $0] },
+            ],
+        ]
+        do {
+            let data: Data = try await graphQL(mutation, variables: ["input": input])
+            guard let commit = data.createCommitOnBranch?.commit else {
+                throw GitHubError.unexpectedResponse("createCommitOnBranch returned no commit")
+            }
+            return Commit(oid: commit.oid, url: commit.url)
+        } catch GitHubError.graphQL(let messages) where messages.contains(where: { $0.contains("Expected branch to point to") }) {
+            throw GitHubError.staleHead(message: messages.joined(separator: "\n"))
+        }
+    }
+
+    /// Opens a pull request; drafts by default.
+    public func openPullRequest(title: String, head: String, base: String = "main", body: String? = nil, draft: Bool = true) async throws -> PullRequest {
+        struct Body: Encodable { let title: String; let head: String; let base: String; let body: String?; let draft: Bool }
+        let (data, _) = try await rest("POST", repoPath("/pulls"), json: Body(title: title, head: head, base: base, body: body, draft: draft))
+        return try decode(PullRequestResponse.self, data).pullRequest
+    }
+
+    // MARK: Transport
+
+    private func repoPath(_ suffix: String) -> String {
+        "/repos/\(repository.owner)/\(repository.name)\(suffix)"
+    }
+
+    private func objectVariables(ref: String, path: String) -> [String: Any] {
+        ["owner": repository.owner, "name": repository.name, "expression": "\(ref):\(path)"]
+    }
+
+    private func rest(_ method: String, _ path: String, json: (any Encodable)? = nil) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: URL(string: apiURL.absoluteString + path)!)
+        request.httpMethod = method
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        if let json {
+            request.httpBody = try JSONEncoder().encode(json)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return try await send(request)
+    }
+
+    private func graphQL<T: Decodable>(_ query: String, variables: [String: Any]) async throws -> T {
+        var request = URLRequest(url: apiURL.appending(path: "graphql"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables], options: [.sortedKeys])
+        let (body, _) = try await send(request)
+        let envelope = try decode(GraphQLEnvelope<T>.self, body)
+        if let errors = envelope.errors, !errors.isEmpty {
+            throw GitHubError.graphQL(messages: errors.map(\.message))
+        }
+        guard let data = envelope.data else { throw GitHubError.unexpectedResponse("GraphQL response had no data") }
+        return data
+    }
+
+    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var request = request
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("Masthead", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await transport.send(request)
+        rateLimit = Self.parseRateLimit(response) ?? rateLimit
+
+        switch response.statusCode {
+        case 200..<300:
+            return (data, response)
+        case 401:
+            throw GitHubError.unauthorized
+        case 403, 429:
+            if response.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || response.statusCode == 429 {
+                throw GitHubError.rateLimited(resetAt: rateLimit?.resetAt)
+            }
+            throw GitHubError.forbidden(message: Self.errorMessage(data))
+        case 404:
+            throw GitHubError.notFound
+        default:
+            throw GitHubError.http(status: response.statusCode, message: Self.errorMessage(data))
+        }
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            throw GitHubError.unexpectedResponse("\(T.self): \(error)")
+        }
+    }
+
+    // MARK: Parsing helpers
+
+    static func errorMessage(_ data: Data) -> String {
+        struct E: Decodable { let message: String }
+        return (try? JSONDecoder().decode(E.self, from: data).message) ?? String(decoding: data.prefix(200), as: UTF8.self)
+    }
+
+    static func parseRateLimit(_ response: HTTPURLResponse) -> RateLimit? {
+        guard let limit = response.value(forHTTPHeaderField: "x-ratelimit-limit").flatMap(Int.init),
+              let remaining = response.value(forHTTPHeaderField: "x-ratelimit-remaining").flatMap(Int.init),
+              let reset = response.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(TimeInterval.init)
+        else { return nil }
+        return RateLimit(limit: limit, remaining: remaining, resetAt: Date(timeIntervalSince1970: reset))
+    }
+
+    /// GitHub sends e.g. `2027-01-01 00:00:00 UTC` or `2027-01-01 00:00:00 -0600`.
+    static func parseTokenExpiration(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd HH:mm:ss zzz", "yyyy-MM-dd HH:mm:ss Z"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: value) { return date }
+        }
+        return nil
+    }
+
+    /// Branch names like `post/2026-06-22-Slug` keep their slashes in ref paths.
+    static func escapeRef(_ ref: String) -> String {
+        ref.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
+    }
+}
+
+private struct GraphQLEnvelope<T: Decodable>: Decodable {
+    struct Message: Decodable { let message: String }
+    let data: T?
+    let errors: [Message]?
+}
+
+private struct PullRequestResponse: Decodable {
+    struct Ref: Decodable { let ref: String; let sha: String }
+    let number: Int
+    let node_id: String
+    let html_url: URL
+    let title: String
+    let draft: Bool?
+    let head: Ref
+    let base: Ref
+
+    var pullRequest: PullRequest {
+        PullRequest(number: number, nodeID: node_id, htmlURL: html_url, title: title, isDraft: draft ?? false,
+                    headRef: head.ref, headSHA: head.sha, baseRef: base.ref)
+    }
+}

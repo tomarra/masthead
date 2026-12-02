@@ -1,0 +1,144 @@
+import Foundation
+
+public enum PostLayout: Hashable, Sendable {
+    case post
+    case linkPost
+    /// Short posts with no title, shown in the app as "Note".
+    case micro
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "post": self = .post
+        case "link_post": self = .linkPost
+        case "micro": self = .micro
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .post: "post"
+        case .linkPost: "link_post"
+        case .micro: "micro"
+        case .other(let value): value
+        }
+    }
+}
+
+public enum PostParseError: Error, Equatable {
+    /// The file doesn't start with a `---` line.
+    case missingFrontMatter
+    /// There's no closing `---` line.
+    case unterminatedFrontMatter
+}
+
+/// A Jekyll post: front matter plus the markdown body, exactly as stored in `_posts/`.
+///
+/// `serialized()` reproduces the original bytes until a field is changed, and a change touches only
+/// that field's line. The body is kept as text and never regenerated.
+public struct Post: Equatable, Sendable {
+    public var frontMatter: FrontMatter
+    /// Everything after the closing `---` line.
+    public var body: String
+    /// The fence lines as written, including their line terminators.
+    private let openingFence: String
+    private let closingFence: String
+
+    public init(parsing text: String) throws(PostParseError) {
+        // Split on \n only; a CRLF file keeps its \r at the end of each line.
+        // Split bytes, not Characters: Swift treats "\r\n" as one Character.
+        var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            .map { String(decoding: $0, as: UTF8.self) }
+        guard let first = lines.first, FrontMatter.trimCR(first) == "---", lines.count > 1 else {
+            throw .missingFrontMatter
+        }
+        lines.removeFirst()
+        guard let close = lines.firstIndex(where: { FrontMatter.trimCR($0) == "---" }) else {
+            throw .unterminatedFrontMatter
+        }
+        openingFence = first + "\n"
+        frontMatter = FrontMatter(lines: Array(lines[..<close]))
+        let rest = lines[(close + 1)...]
+        // The closing fence ends with \n unless it is the very end of the file.
+        closingFence = lines[close] + (rest.isEmpty ? "" : "\n")
+        body = rest.joined(separator: "\n")
+    }
+
+    public init(data: Data) throws {
+        guard let text = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        try self.init(parsing: text)
+    }
+
+    /// A new post written in the site's house style.
+    public init(layout: PostLayout, body: String = "") {
+        openingFence = "---\n"
+        closingFence = "---\n"
+        frontMatter = FrontMatter(lines: ["layout: \(layout.rawValue)"])
+        self.body = body.isEmpty ? "" : "\n" + body
+    }
+
+    public func serialized() -> String {
+        var out = openingFence
+        for line in frontMatter.lines {
+            out += line
+            out += "\n"
+        }
+        return out + closingFence + body
+    }
+
+    public func serializedData() -> Data {
+        Data(serialized().utf8)
+    }
+
+    // MARK: Typed fields
+
+    public var layout: PostLayout? {
+        get { frontMatter.string("layout").map(PostLayout.init(rawValue:)) }
+        set { frontMatter.setString(newValue?.rawValue, for: "layout") }
+    }
+
+    public var title: String? {
+        get { frontMatter.string("title") }
+        set { frontMatter.setString(newValue, for: "title") }
+    }
+
+    public var description: String? {
+        get { frontMatter.string("description") }
+        set { frontMatter.setString(newValue, for: "description") }
+    }
+
+    public var linkURL: String? {
+        get { frontMatter.string("link_url") }
+        set { frontMatter.setString(newValue, for: "link_url") }
+    }
+
+    /// The hero image: a bare filename in `images/posts/`.
+    public var image: String? {
+        get { frontMatter.string("image") }
+        set { frontMatter.setString(newValue, for: "image") }
+    }
+
+    public var date: PostDate? {
+        get { frontMatter.string("date").flatMap(PostDate.init(parsing:)) }
+        set {
+            // `2017-12-2` and `2017-12-02` are the same date; leave the hand-written form alone.
+            if newValue == date, newValue != nil { return }
+            frontMatter.setString(newValue?.description, for: "date")
+        }
+    }
+
+    /// Tags, stored in the file as one space-separated string.
+    public var tags: [String] {
+        get {
+            guard let node = frontMatter.node("tags") else { return [] }
+            if let sequence = node.sequence {
+                return sequence.compactMap { $0.scalar?.string }
+            }
+            return Tags.split(node.scalar?.string ?? "")
+        }
+        set {
+            frontMatter.setString(newValue.isEmpty ? nil : newValue.joined(separator: " "), for: "tags")
+        }
+    }
+}

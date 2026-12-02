@@ -2,7 +2,6 @@
 
 Planning docs for a native Mac, iPad and iPhone app that writes, publishes and maintains tomarra.com
 (Jekyll, [tomarra/tomarra.github.io](https://github.com/tomarra/tomarra.github.io)) through pull requests.
-"Masthead" is a working name.
 
 ## What's in here
 

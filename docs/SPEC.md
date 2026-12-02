@@ -4,7 +4,7 @@ Dec 2, 2026 · Tom Arra
 
 ## Overview
 
-Masthead (working name) is a personal SwiftUI app for Mac, iPad and iPhone that writes, publishes and maintains tomarra.com without hand-editing markdown or touching git. It treats the [tomarra/tomarra.github.io](https://github.com/tomarra/tomarra.github.io) repo as the only source of truth and keeps the existing pull-request checks in the loop.
+Masthead is a personal SwiftUI app for Mac, iPad and iPhone that writes, publishes and maintains tomarra.com without hand-editing markdown or touching git. It treats the [tomarra/tomarra.github.io](https://github.com/tomarra/tomarra.github.io) repo as the only source of truth and keeps the existing pull-request checks in the loop.
 
 **Goals**
 
@@ -327,17 +327,17 @@ M0 goes first because the round-trip test and the libwebp spike are the two thin
 | Polling only, with no webhooks                                           | Notifications can lag on iOS when the system delays background refresh | Acceptable for one user; the status in the app is always current when it's open                                       |
 | Draft PRs run CI on every sync                                           | Noise in the Actions tab                                               | Free for a public repo; the 60-second idle debounce keeps runs to a handful per writing session                       |
 
-**Open questions** (defaults assumed until you say otherwise)
+**Open questions** (decided items checked, Dec 2, 2026)
 
-- [ ] App name: "Masthead" is a placeholder.
+- [x] App name: Masthead.
 
-- [ ] Maximum image size: 2400 px long edge assumed; check against what the site's photos are today.
+- [x] Maximum image size: 2400 px long edge, adjustable in Settings.
 
-- [ ] Note slug: first five words assumed. Time-based slugs (`1432`) are the alternative.
+- [x] Slugs: title words as typed, joined with hyphens. Notes use the first five words, or the time (`1432`) when a note starts with an image.
 
 - [ ] Should the app also open PRs for `_sass` and layout tweaks later, or does that stay in your code editor for good?
 
-- [ ] Bundle ID and TestFlight team: your personal Apple developer account assumed, separate from Cloudgate Studios.
+- [x] Bundle ID `com.tomarra.masthead`, personal Apple developer team (`KXYM4B4J29`), separate from Cloudgate Studios.
 
 ## Sources
 
