@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mac publish flow</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#533feb;text-decoration:none}a:hover{color:#3b28c9}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;color:#1d1d1f;font-size:13px;display:flex;flex-direction:column">
+  <div style="height:52px;display:flex;align-items:center;gap:16px;padding:0 16px;background:#f6f6f8;border-bottom:1px solid #d9d9de">
+    <div style="display:flex;gap:8px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:6px;background:#ff5f57"></span><span style="width:12px;height:12px;border-radius:6px;background:#febc2e"></span><span style="width:12px;height:12px;border-radius:6px;background:#28c840"></span></div>
+    <a href="Main.dc.html" style="font-weight:600">‹ Back to editor</a>
+    <div style="flex:1;text-align:center;font-weight:600">Publish · 2026 Happy Valley 70.3 Race Recap</div>
+    <button onClick="{{reset}}" style="border:1px solid #d0d0d6;background:#fff;border-radius:8px;padding:6px 12px">Restart demo</button>
+  </div>
+  <div style="flex:1;display:flex;gap:24px;padding:32px 48px;min-height:0">
+    <section aria-label="Pull request" style="width:420px;display:flex;flex-direction:column;gap:16px">
+      <div style="background:#fff;border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:12px">
+        <div style="font-size:11px;font-weight:600;color:#6e6e75">PULL REQUEST #101</div>
+        <div style="font-size:20px;font-weight:700;line-height:1.3">feat: 2026 Happy Valley 70.3 Race Recap</div>
+        <div style="color:#5b5b62">post/2026-06-22-2026-Happy-Valley-70.3 → main</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><span style="{{stateChip}}">{{stateLabel}}</span><span style="background:#ececf0;border-radius:6px;padding:3px 8px">14 commits · squashes to 1</span></div>
+        <div style="border-top:1px solid #ececf0;padding-top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;color:#45454b">
+          <span>Files</span><span>1 post, 9 images</span>
+          <span>Publish date</span><span>Today (file renamed)</span>
+          <span>Permalink</span><span style="word-break:break-all">/2026/12/02/2026-Happy-Valley-70.3.html</span>
+        </div>
+      </div>
+      <label style="background:#fff;border-radius:14px;padding:16px 24px;display:flex;align-items:center;gap:12px"><input type="checkbox" checked style="width:18px;height:18px;accent-color:#533feb"><span><b>Merge when green</b><br><span style="color:#5b5b62">Uses GitHub auto-merge once required checks pass</span></span></label>
+      <a href="https://github.com/tomarra/tomarra.github.io/pulls" style="padding:0 8px">Open on GitHub ↗</a>
+    </section>
+    <section aria-label="Progress" style="flex:1;background:#fff;border-radius:14px;padding:24px 32px;display:flex;flex-direction:column;gap:4px">
+      <div style="font-size:17px;font-weight:700;margin-bottom:12px">Checks and deploy</div>
+      <sc-for list="{{steps}}" as="s" hint-placeholder-count="6">
+        <div style="display:flex;gap:16px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #f0f0f3">
+          <span style="{{s.dot}}">{{s.icon}}</span>
+          <div style="flex:1"><div style="font-weight:600">{{s.name}}</div><div style="color:#5b5b62;margin-top:2px">{{s.detail}}</div></div>
+        </div>
+      </sc-for>
+      <sc-if value="{{showSpell}}" hint-placeholder-val="{{ true }}">
+        <div style="margin-top:12px;border:1px solid #f3c79a;background:#fff7ef;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+          <div><b>cspell flagged 1 word</b> · line 48: “…climbing past the <u style="text-decoration-color:#c4410c;text-decoration-style:wavy">Nittany</u> Lion shrine…”</div>
+          <div style="display:flex;gap:8px"><button onClick="{{addWord}}" style="border:none;background:#533feb;color:#fff;border-radius:8px;padding:8px 14px;font-weight:600">Add “nittany” to dictionary</button><a href="Main.dc.html" style="border:1px solid #d0d0d6;border-radius:8px;padding:8px 14px">Fix in editor</a></div>
+          <div style="color:#5b5b62;font-size:12px">Adds the word in lowercase to .vscode/cspell.json on this branch and pushes. Checks re-run.</div>
+        </div>
+      </sc-if>
+      <div style="flex:1"></div>
+      <sc-if value="{{showNext}}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;justify-content:flex-end"><button onClick="{{next}}" style="border:none;background:#533feb;color:#fff;border-radius:10px;padding:10px 20px;font-weight:600;font-size:14px">{{nextLabel}}</button></div>
+      </sc-if>
+      <sc-if value="{{isLive}}" hint-placeholder-val="{{ false }}">
+        <div style="background:#e9f7ed;border-radius:12px;padding:20px;display:flex;align-items:center;gap:16px">
+          <div style="flex:1"><div style="font-size:17px;font-weight:700;color:#146c2e">Live on tomarra.com</div><div style="color:#2b5a37;margin-top:4px">tomarra.com/2026/12/02/2026-Happy-Valley-70.3.html returned 200</div></div>
+          <a href="https://tomarra.com" style="background:#146c2e;color:#fff;border-radius:8px;padding:8px 14px;font-weight:600">Open</a>
+          <a href="Main.dc.html" style="border:1px solid #9cc9a8;border-radius:8px;padding:8px 14px;color:#146c2e">Back to drafts</a>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { stage: 0 }; }
+  renderVals() {
+    const st = this.state.stage;
+    const ok = { icon: '✓', dot: 'width:24px;height:24px;border-radius:12px;background:#e2f4e6;color:#146c2e;display:flex;align-items:center;justify-content:center;font-weight:700' };
+    const bad = { icon: '✕', dot: 'width:24px;height:24px;border-radius:12px;background:#fde3d3;color:#b3360a;display:flex;align-items:center;justify-content:center;font-weight:700' };
+    const run = { icon: '…', dot: 'width:24px;height:24px;border-radius:12px;background:#e6e3fd;color:#3b28c9;display:flex;align-items:center;justify-content:center;font-weight:700' };
+    const wait = { icon: '○', dot: 'width:24px;height:24px;border-radius:12px;background:#f0f0f3;color:#8a8a92;display:flex;align-items:center;justify-content:center' };
+    const steps = [
+      { name: 'Ready for review', detail: 'Draft PR marked ready', ...ok },
+      { name: 'Validate PR Title', detail: 'feat: matches the semantic PR rules', ...ok },
+      { name: 'Validate Build', detail: 'bundle exec jekyll build · 41 s', ...ok },
+      { name: 'Validate Spelling', detail: st === 0 ? '1 unknown word' : st === 1 ? 'Re-running after dictionary update' : 'No unknown words', ...(st === 0 ? bad : st === 1 ? run : ok) },
+      { name: 'Squash merge to main', detail: st >= 3 ? 'Merged as feat: 2026 Happy Valley 70.3 Race Recap (#101); branch deleted' : 'Waits for green checks', ...(st >= 3 ? ok : wait) },
+      { name: 'Deploy Jekyll site to Pages', detail: st === 3 ? 'Running on the merge commit' : st >= 4 ? 'Deployed · 1 min 52 s' : 'Starts after merge', ...(st === 3 ? run : st >= 4 ? ok : wait) }
+    ];
+    const labels = ['', 'Checks finished', 'Squash and merge', 'Deploy finished', ''];
+    const chips = ['Checks failing', 'Checks running', 'Ready to merge', 'Merged · deploying', 'Live'];
+    const chipStyle = st === 0 ? 'background:#fde3d3;color:#8a2a05' : st === 4 ? 'background:#e2f4e6;color:#146c2e' : 'background:#e6e3fd;color:#2c1fa8';
+    return {
+      steps,
+      showSpell: st === 0,
+      showNext: st >= 1 && st <= 3,
+      nextLabel: labels[st],
+      isLive: st === 4,
+      stateLabel: chips[st],
+      stateChip: chipStyle + ';border-radius:6px;padding:3px 8px;font-weight:600',
+      addWord: () => this.setState({ stage: 1 }),
+      next: () => this.setState({ stage: Math.min(4, st + 1) }),
+      reset: () => this.setState({ stage: 0 })
+    };
+  }
+}
+</script>
+</body>
+</html>
