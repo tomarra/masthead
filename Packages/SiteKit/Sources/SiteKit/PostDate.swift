@@ -1,7 +1,7 @@
 import Foundation
 
 /// A post's calendar date. The site writes dates as `YYYY-MM-DD` with no time.
-public struct PostDate: Hashable, Comparable, Sendable, CustomStringConvertible {
+public struct PostDate: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
     public let year: Int
     public let month: Int
     public let day: Int

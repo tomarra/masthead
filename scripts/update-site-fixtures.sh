@@ -25,3 +25,5 @@ curl -fsS https://tomarra.com/sitemap.xml \
   echo "posts: $(ls "$dest/_posts" | wc -l | tr -d ' ')"
 } > "$dest/SOURCE.txt"
 cat "$dest/SOURCE.txt"
+
+echo "Next: python3 -I scripts/record-live-posts.py, so PreviewKit's live-site comparison covers the same posts."

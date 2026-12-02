@@ -69,6 +69,45 @@ struct GitHubClientTests {
         #expect(transport.requests.first?.variables["expression"] as? String == "main:_posts/2026-04-12-Artemis-II.md")
     }
 
+    @Test("Fetches many post texts by blob oid in one batched call")
+    func blobsBatch() async throws {
+        let (client, transport) = client([.init("POST", "/graphql", recording: "blobs-batch")])
+        let oids = [
+            "2432f2667157b98b56a48c52e88251e5e018e0c5",
+            "064cdb07fb499424994025aea3133cf97442abfb",
+            "ba2cd019a15c76de8bd33015f7e791ccb87d8e5a",
+            "0000000000000000000000000000000000000001",  // doesn't exist: left out
+        ]
+        let blobs = try await client.blobs(oids: oids)
+        #expect(blobs.count == 3)
+        #expect(blobs["ba2cd019a15c76de8bd33015f7e791ccb87d8e5a"]?.text?.hasPrefix("---\nlayout: post\ntitle: I Finally Got") == true)
+        #expect(blobs["2432f2667157b98b56a48c52e88251e5e018e0c5"]?.text?.contains("GitHub for Mac") == true)
+
+        let query = try #require(transport.requests.first?.json["query"] as? String)
+        for (i, oid) in oids.sorted().enumerated() {
+            #expect(query.contains("b\(i): object(oid: \"\(oid)\")"))
+        }
+    }
+
+    @Test("Blob batches split at the batch size")
+    func blobsSplit() async throws {
+        let (client, transport) = client([
+            .init("POST", "/graphql", recording: "blobs-batch"),
+            .init("POST", "/graphql", recording: "blobs-batch"),
+        ])
+        let oids = ["2432f2667157b98b56a48c52e88251e5e018e0c5", "064cdb07fb499424994025aea3133cf97442abfb", "ba2cd019a15c76de8bd33015f7e791ccb87d8e5a"]
+        _ = try await client.blobs(oids: oids, batchSize: 2)
+        #expect(transport.requests.count == 2)
+        #expect(transport.isExhausted)
+    }
+
+    @Test("Oids are validated before they go into a query")
+    func blobsRejectBadOid() async {
+        let (client, transport) = client([])
+        await #expect(throws: GitHubError.self) { try await client.blobs(oids: ["\") { evil }"]) }
+        #expect(transport.requests.isEmpty)
+    }
+
     @Test("Creates a branch from a commit")
     func createBranch() async throws {
         let (client, transport) = client([.init("POST", "\(Self.repoPath)/git/refs", status: 201, recording: "create-ref")])

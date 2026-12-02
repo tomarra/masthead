@@ -1,7 +1,7 @@
 version: 2
 updates:
   # The Xcode project is generated and not checked in. GitHub Actions and the Swift
-  # packages' own dependencies (Yams, via SiteKit) are what Dependabot can update.
+  # packages' own dependencies (Yams, swift-markdown) are what Dependabot can update.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -14,6 +14,8 @@ updates:
     directories:
       - /Packages/SiteKit
       - /Packages/SyncEngine
+      - /Packages/EditorKit
+      - /Packages/PreviewKit
     schedule:
       interval: weekly
     groups:
