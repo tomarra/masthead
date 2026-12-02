@@ -1,56 +1,94 @@
-#!/bin/sh
-# Runs every test suite on macOS and the iOS simulator.
-#   scripts/test.sh            # everything
-#   scripts/test.sh macos      # macOS only
-#   scripts/test.sh ios        # iOS simulator only
-# SIMULATOR overrides the iOS destination name (default: iPhone 18 Pro).
-set -eu
-root="$(cd "$(dirname "$0")/.." && pwd)"
-which="${1:-all}"
-sim="${SIMULATOR:-iPhone 18 Pro}"
-packages="SiteKit GitHubKit SyncEngine EditorKit MediaKit PreviewKit"
-logs="${TMPDIR:-/tmp}/masthead-test-logs"
+#!/bin/zsh
+# Runs the tests. CI runs `scripts/test.sh all`.
+# Usage: scripts/test.sh [both|macos|ios|all]
+#   both:  every package and the app, on macOS and the iOS simulator. The default.
+#   macos: macOS only.   ios: iOS simulator only.
+#   all:   both, then unsigned Release builds for iOS and macOS checked by
+#          scripts/ci/check-release-app.sh. Before a PR, and in CI.
+# iOS runs on a dedicated "Masthead CI" simulator (scripts/ci/ci-simulator.sh).
+# DERIVED_DATA moves the build folder; CI keeps it beside the runner's workspace.
+set -euo pipefail
+root=${0:A:h:h}
+cd "$root"
+
+tier=${1:-both}
+case $tier in
+    both|macos|ios|all) ;;
+    *)
+        print -u2 "Usage: scripts/test.sh [both|macos|ios|all]"
+        exit 2
+        ;;
+esac
+
+packages=(SiteKit GitHubKit SyncEngine EditorKit MediaKit PreviewKit)
+derived=${DERIVED_DATA:-$root/build/DerivedData}
+logs=$derived/logs
 mkdir -p "$logs"
 # No team or provisioning profile is needed to test: sign ad hoc, without the keychain access group.
-signing="CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS=$root/scripts/adhoc.entitlements"
+signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS="$root/scripts/adhoc.entitlements")
+
+# GitHub's cleanup after a cancelled job can miss xcodebuild, which then keeps using the
+# simulator. The runner does one job at a time, so any xcodebuild still here is left over.
+if [[ -n ${CI:-} ]] && pkill -x xcodebuild; then
+    print "Stopped a test run left behind by a cancelled job."
+    for _ in {1..10}; do
+        pgrep -x xcodebuild > /dev/null || break
+        sleep 1
+    done
+    pkill -9 -x xcodebuild || true
+fi
 
 run() {  # label, log name, command...
-  label="$1"; log="$logs/$2.log"; shift 2
-  status=0
-  "$@" >"$log" 2>&1 || status=$?
-  # xcodebuild sometimes gets SIGTERM while tearing down the simulator after a finished run;
-  # trust its own verdict in that case.
-  if [ "$status" -eq 143 ] && grep -qE '\*\* (TEST|BUILD) SUCCEEDED \*\*' "$log" \
-     && ! grep -qE '\*\* (TEST|BUILD) FAILED \*\*' "$log"; then
-    status=0
-  fi
-  if [ "$status" -eq 0 ]; then
-    summary="$(grep -E 'Test run with [0-9]+ tests?' "$log" | tail -1 | sed -E 's/.*(Test run with [0-9]+ tests?).*/\1/')"
-    echo "PASS  $label  ${summary:-}"
-  else
-    echo "FAIL  $label  (log: $log)"
-    grep -E 'error:|✘' "$log" | grep -v '/CWebP/' | head -20
-    exit 1
-  fi
+    local label=$1 log=$logs/$2.log rc=0
+    shift 2
+    "$@" > "$log" 2>&1 || rc=$?
+    # xcodebuild sometimes gets SIGTERM while tearing down the simulator after a finished run;
+    # trust its own verdict in that case.
+    if (( rc == 143 )) && grep -qE '\*\* (TEST|BUILD) SUCCEEDED \*\*' "$log" &&
+        ! grep -qE '\*\* (TEST|BUILD) FAILED \*\*' "$log"; then
+        rc=0
+    fi
+    if (( rc == 0 )); then
+        local summary=$(grep -oE 'Test run with [0-9]+ tests?' "$log" | tail -1)
+        print "PASS  $label  $summary"
+    else
+        print "FAIL  $label  (log: $log)"
+        grep -E ' error: |error: |✘|\*\* (TEST|BUILD) FAILED' "$log" | grep -v '/CWebP/' | head -30 || true
+        tail -n 30 "$log"
+        exit 1
+    fi
 }
 
-if [ "$which" != ios ]; then
-  for p in $packages; do
-    run "macOS  $p" "macos-$p" swift test --package-path "$root/Packages/$p"
-  done
-  (cd "$root" && xcodegen generate --quiet)
-  run "macOS  Masthead app" "macos-app" xcodebuild test -project "$root/Masthead.xcodeproj" -scheme Masthead \
-    -destination 'platform=macOS' $signing
+xcodegen generate --quiet
+
+if [[ $tier != ios ]]; then
+    for p in $packages; do
+        run "macOS  $p" "macos-$p" swift test --package-path "Packages/$p"
+    done
+    run "macOS  Masthead app" macos-app xcodebuild test -project Masthead.xcodeproj -scheme Masthead \
+        -destination 'platform=macOS' -derivedDataPath "$derived/app" $signing
 fi
 
-if [ "$which" != macos ]; then
-  dest="platform=iOS Simulator,name=$sim"
-  for p in $packages; do
-    (cd "$root/Packages/$p" && run "iOS    $p" "ios-$p" xcodebuild test -scheme "$p" -destination "$dest")
-  done
-  (cd "$root" && xcodegen generate --quiet)
-  run "iOS    Masthead app" "ios-app" xcodebuild test -project "$root/Masthead.xcodeproj" -scheme Masthead \
-    -destination "$dest" $signing
-  run "iOS    device build" "ios-device" xcodebuild build -project "$root/Masthead.xcodeproj" -scheme Masthead \
-    -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+if [[ $tier != macos ]]; then
+    udid=$(scripts/ci/ci-simulator.sh)
+    for p in $packages; do
+        (cd "Packages/$p" && run "iOS    $p" "ios-$p" xcodebuild test -scheme "$p" \
+            -destination "id=$udid" -derivedDataPath "$derived/pkg-$p")
+    done
+    run "iOS    Masthead app" ios-app xcodebuild test -project Masthead.xcodeproj -scheme Masthead \
+        -destination "id=$udid" -derivedDataPath "$derived/app" $signing
 fi
+
+[[ $tier == all ]] || exit 0
+
+# Tests build Debug only. These catch code that compiles only there, and settings that would get
+# an upload refused. Unsigned: Xcode Cloud signs the real archives.
+run "iOS    Release build" ios-release xcodebuild build -project Masthead.xcodeproj -scheme Masthead \
+    -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$derived/release" \
+    CODE_SIGNING_ALLOWED=NO
+scripts/ci/check-release-app.sh "$derived/release/Build/Products/Release-iphoneos/Masthead.app"
+
+run "macOS  Release build" macos-release xcodebuild build -project Masthead.xcodeproj -scheme Masthead \
+    -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$derived/release" \
+    CODE_SIGNING_ALLOWED=NO
+scripts/ci/check-release-app.sh "$derived/release/Build/Products/Release/Masthead.app"

@@ -16,6 +16,10 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 - Images committed to the site are WebP only (quality 82 photos, 88 PNG/screenshots),
   with all EXIF/GPS removed.
 - PR titles follow the site's semantic rule: `feat:`, `fix:`, `chore:` and so on.
+- This repo's PR titles are semantic commit titles too (`feat(m1): …`, `fix: …`); squash merge
+  makes the title the commit on `main`. The `Semantic title` check enforces it.
+- This repo is public, and CI runs on a personal Mac mini: nothing secret or personal in commits,
+  and never approve a fork's workflow run that touches `.github/` or `scripts/`.
 - Keep dependencies lean: swift-markdown, Yams, libwebp. Ask before adding anything else.
 
 ## Layout
@@ -39,7 +43,9 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 ## Commands
 
 - `xcodegen generate`: regenerate `Masthead.xcodeproj` from `project.yml` (the project is not committed).
-- `scripts/test.sh [macos|ios]`: all package and app tests on macOS and the iOS simulator.
+- `scripts/test.sh [both|macos|ios|all]`: package and app tests on macOS and the iOS simulator;
+  `all` adds the Release builds and upload checks, which is what CI runs.
+- CI, releases (Version Bump → tag → Xcode Cloud → TestFlight) and first-time setup: `docs/ci-and-releases.md`.
 - `scripts/update-site-fixtures.sh`: refresh `Packages/SiteKit/Tests/Fixtures` from the live site repo.
 - libwebp is vendored in `Packages/MediaKit/Sources/CWebP` (see `VENDORED.md`); don't edit it.
 - GitHubKit tests replay `Tests/GitHubKitTests/Recordings`; never hit the live API in tests.

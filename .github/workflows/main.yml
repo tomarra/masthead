@@ -1,0 +1,39 @@
+name: Main
+
+# What runs once a change reaches main: the same tests and Release builds as a PR, on
+# the merged result. To try it on a branch, start it by hand and pick that branch.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: main-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 45
+    env:
+      DERIVED_DATA: ${{ github.workspace }}/../DerivedData
+    steps:
+      # See pr.yml for why this doesn't keep its credentials.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the runner's tools
+        run: scripts/ci/check-ci-tools.sh
+
+      - name: Tests and Release builds
+        run: scripts/test.sh all
