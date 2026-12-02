@@ -7,6 +7,7 @@ Recorded from the live API against `tomarra/tomarra.github.io` at `3591926` (rea
 - `ref-main.json`, `ref-missing.json`: `GET /repos/{o}/{r}/git/ref/heads/{branch}`
 - `tree-posts.json`, `tree-missing.json`: GraphQL `repository.object(expression:)` on a tree
 - `blob-artemis.json`: GraphQL `repository.object(expression:)` on a blob
+- `blobs-batch.json`: GraphQL aliased `repository.object(oid:)` lookups, one oid missing
 - `repo.json`: `GET /repos/{o}/{r}`, trimmed to the fields the app reads
 - `unauthorized.json`: any REST call with a bad token
 

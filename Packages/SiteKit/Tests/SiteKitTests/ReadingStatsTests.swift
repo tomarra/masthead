@@ -1,5 +1,5 @@
 import Testing
-@testable import EditorKit
+@testable import SiteKit
 
 @Suite("Reading stats")
 struct ReadingStatsTests {

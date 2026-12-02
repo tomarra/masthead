@@ -96,6 +96,38 @@ public actor GitHubClient {
         return Blob(oid: object.oid, byteSize: size, text: object.isBinary == true ? nil : object.text)
     }
 
+    /// File texts by blob oid, fetched in batches of aliased GraphQL lookups. Oids that don't exist
+    /// are left out. Blob oids never change meaning, so callers can cache the results forever.
+    public func blobs(oids: [String], batchSize: Int = 50) async throws -> [String: Blob] {
+        struct Object: Decodable { let oid: String; let byteSize: Int?; let isBinary: Bool?; let text: String? }
+        struct Data: Decodable { let repository: [String: Object?] }
+
+        for oid in oids where !Self.isObjectID(oid) {
+            throw GitHubError.unexpectedResponse("not a git object id: \(oid)")
+        }
+        var result: [String: Blob] = [:]
+        let unique = Array(Set(oids)).sorted()
+        for start in stride(from: 0, to: unique.count, by: max(1, batchSize)) {
+            let batch = unique[start..<min(start + batchSize, unique.count)]
+            let lookups = batch.enumerated().map { i, oid in
+                "b\(i): object(oid: \"\(oid)\") { ... on Blob { oid byteSize isBinary text } }"
+            }
+            let query = """
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                \(lookups.joined(separator: "\n    "))
+              }
+            }
+            """
+            let data: Data = try await graphQL(query, variables: ["owner": repository.owner, "name": repository.name])
+            for case let object? in data.repository.values {
+                guard let size = object.byteSize else { continue }
+                result[object.oid] = Blob(oid: object.oid, byteSize: size, text: object.isBinary == true ? nil : object.text)
+            }
+        }
+        return result
+    }
+
     // MARK: Writing
 
     /// Creates `branch` pointing at `sha`.
@@ -261,6 +293,11 @@ public actor GitHubClient {
             if let date = formatter.date(from: value) { return date }
         }
         return nil
+    }
+
+    /// SHA-1 or SHA-256 hex, so an oid can be put into a query safely.
+    static func isObjectID(_ value: String) -> Bool {
+        (value.count == 40 || value.count == 64) && value.allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
     /// Branch names like `post/2026-06-22-Slug` keep their slashes in ref paths.

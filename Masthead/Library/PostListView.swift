@@ -1,0 +1,125 @@
+import SiteKit
+import SwiftUI
+import SyncEngine
+
+struct PostListView: View {
+    @Environment(Session.self) private var session
+    @Bindable var library: Library
+
+    var body: some View {
+        let posts = library.visiblePosts
+        List(selection: $library.selection) {
+            ForEach(posts) { post in
+                PostRow(post: post).tag(post.id)
+            }
+        }
+        .overlay {
+            if posts.isEmpty {
+                if !library.hasLoaded && library.isRefreshing {
+                    ProgressView("Loading posts…")
+                } else if !library.search.isEmpty {
+                    ContentUnavailableView.search(text: library.search)
+                } else if library.hasLoaded {
+                    ContentUnavailableView("No Posts", systemImage: "tray", description: Text("Nothing matches this filter."))
+                }
+            }
+        }
+        .searchable(text: $library.search, prompt: "Search posts")
+        .refreshable { await library.refresh() }
+        .navigationTitle(title)
+        .safeAreaInset(edge: .top, spacing: 0) { banners }
+        .toolbar {
+            ToolbarItem {
+                Button("Refresh", systemImage: "arrow.clockwise") {
+                    Task { await library.refresh() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(library.isRefreshing)
+            }
+        }
+    }
+
+    private var title: String {
+        switch library.section {
+        case .published: "Published"
+        case .kind(.posts): "Posts"
+        case .kind(.links): "Links"
+        case .kind(.notes): "Notes"
+        case .kind(.all): "All"
+        case .tag(let tag): "#\(tag)"
+        case .year(let year): String(year)
+        }
+    }
+
+    @ViewBuilder
+    private var banners: some View {
+        VStack(spacing: 0) {
+            if let warning = session.expiryWarning {
+                Banner(text: warning, systemImage: "clock.badge.exclamationmark", tint: .orange)
+            }
+            if let problem = library.problem {
+                Banner(text: problem, systemImage: "exclamationmark.triangle", tint: .red)
+            }
+        }
+    }
+}
+
+private struct PostRow: View {
+    let post: IndexedPost
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                if post.postLayout == .linkPost {
+                    Image(systemName: "link").foregroundStyle(.secondary).imageScale(.small)
+                }
+                Text(post.title ?? post.slug)
+                    .font(.headline)
+                    .lineLimit(2)
+            }
+            if !post.summary.isEmpty {
+                Text(post.summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            HStack(spacing: 6) {
+                Text(post.date.formattedShort)
+                Text("·")
+                Text("\(post.readMinutes) min")
+                if !post.tags.isEmpty {
+                    Text("·")
+                    Text(post.tags.joined(separator: " "))
+                        .lineLimit(1)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct Banner: View {
+    let text: String
+    let systemImage: String
+    let tint: Color
+
+    var body: some View {
+        Label(text, systemImage: systemImage)
+            .font(.callout)
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(tint.opacity(0.1))
+    }
+}
+
+extension PostDate {
+    /// `22 Jun 2026`, for compact lists.
+    var formattedShort: String {
+        let components = DateComponents(calendar: Calendar(identifier: .gregorian), year: year, month: month, day: day)
+        return components.date?.formatted(.dateTime.day().month(.abbreviated).year()) ?? description
+    }
+}

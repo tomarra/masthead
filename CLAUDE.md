@@ -49,3 +49,8 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 - `scripts/update-site-fixtures.sh`: refresh `Packages/SiteKit/Tests/Fixtures` from the live site repo.
 - libwebp is vendored in `Packages/MediaKit/Sources/CWebP` (see `VENDORED.md`); don't edit it.
 - GitHubKit tests replay `Tests/GitHubKitTests/Recordings`; never hit the live API in tests.
+- `scripts/record-live-posts.py`: refresh the live-site text PreviewKit's "every post previews like the
+  live site" test compares against (run after `update-site-fixtures.sh`).
+- Debug builds: `MASTHEAD_DEMO_POSTS=<dir>` skips sign-in and reads posts from a folder
+  (`MASTHEAD_DEMO_OPEN=<slug>`, `MASTHEAD_DEMO_PANE=preview`); see `Masthead/App/DemoMode.swift`.
+  On a simulator, prefix them with `SIMCTL_CHILD_`.

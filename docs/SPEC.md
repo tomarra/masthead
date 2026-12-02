@@ -247,7 +247,7 @@ Each layer uses only the layers below it. Only GitHubKit talks to the network, a
 
 - `DraftDocument`: local text, the branch, the head commit it was last synced to, a dirty flag.
 
-- `PostIndex`: metadata for every post on `main`, for fast search and tag counts.
+- `PostIndex`: metadata for every post on `main`, for fast search and tag counts. *(As built in M1: a JSON file in Caches plus post texts cached by blob oid, since it's a disposable cache; drafts in M2 use SwiftData.)*
 
 - `PRSnapshot`: last-seen PR, check and deploy state.
 

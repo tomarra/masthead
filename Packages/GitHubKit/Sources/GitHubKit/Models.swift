@@ -37,12 +37,24 @@ public struct TreeEntry: Hashable, Sendable, Decodable {
     /// `blob` or `tree`.
     public let type: String
     public let oid: String
+
+    public init(name: String, path: String, type: String, oid: String) {
+        self.name = name
+        self.path = path
+        self.type = type
+        self.oid = oid
+    }
 }
 
 public struct Tree: Hashable, Sendable {
     /// Unchanged oid means unchanged contents, so callers can skip re-indexing.
     public let oid: String
     public let entries: [TreeEntry]
+
+    public init(oid: String, entries: [TreeEntry]) {
+        self.oid = oid
+        self.entries = entries
+    }
 }
 
 public struct Blob: Hashable, Sendable {
@@ -50,6 +62,12 @@ public struct Blob: Hashable, Sendable {
     public let byteSize: Int
     /// Nil for binary files; fetch those through REST contents.
     public let text: String?
+
+    public init(oid: String, byteSize: Int, text: String?) {
+        self.oid = oid
+        self.byteSize = byteSize
+        self.text = text
+    }
 }
 
 public struct Commit: Hashable, Sendable {
