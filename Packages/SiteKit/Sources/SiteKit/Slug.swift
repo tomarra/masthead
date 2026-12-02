@@ -1,0 +1,55 @@
+import Foundation
+
+/// URL slugs in the site's style: the title's words, as typed, joined with hyphens.
+///
+/// `2026 Happy Valley 70.3 Race Recap` → `2026-Happy-Valley-70.3-Race-Recap`,
+/// `Let's Try This Again` → `Lets-Try-This-Again`.
+public enum Slug {
+    public static func make(from title: String) -> String {
+        words(in: title).joined(separator: "-")
+    }
+
+    /// Notes have no title, so their slug is the first five words of the text.
+    public static func make(fromNoteText text: String, wordLimit: Int = 5) -> String {
+        words(in: text).prefix(wordLimit).joined(separator: "-")
+    }
+
+    /// Fallback note slug when a note starts with an image: the time, such as `1432`.
+    public static func make(fromTime date: Date, in timeZone: TimeZone = PostDate.siteTimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d%02d", c.hour!, c.minute!)
+    }
+
+    /// True when a slug is safe in a filename and URL. Underscores are allowed because older posts use them.
+    public static func isValid(_ slug: String) -> Bool {
+        !slug.isEmpty && !slug.hasPrefix("-") && !slug.hasSuffix("-") && !slug.contains("--")
+            && slug.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._")
+
+    static func words(in text: String) -> [String] {
+        // Fold accents (é → e) so the slug stays ASCII.
+        let folded = text.applyingTransform(.toLatin, reverse: false)?
+            .applyingTransform(.stripDiacritics, reverse: false) ?? text
+        let chars = Array(folded)
+        var words: [String] = []
+        var word = ""
+        for (i, ch) in chars.enumerated() {
+            if ch.isASCII && (ch.isLetter || ch.isNumber) {
+                word.append(ch)
+            } else if ch == ".", let prev = word.last, prev.isNumber,
+                      i + 1 < chars.count, chars[i + 1].isASCII, chars[i + 1].isNumber {
+                word.append(ch)  // keep decimals: 70.3
+            } else if ch.isWhitespace || ch == "-" || ch == "–" || ch == "—" || ch == "/" || ch == "_" {
+                if !word.isEmpty { words.append(word) }
+                word = ""
+            }
+            // Anything else (apostrophes, punctuation) is dropped without splitting the word.
+        }
+        if !word.isEmpty { words.append(word) }
+        return words
+    }
+}

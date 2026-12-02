@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPhone posts list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#533feb;text-decoration:none}a:hover{color:#3b28c9}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f2f2f7;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;color:#1d1d1f;font-size:15px;display:flex;flex-direction:column;border-radius:44px;overflow:hidden;border:1px solid #d1d1d6">
+  <div style="padding:56px 20px 8px;display:flex;align-items:flex-end;justify-content:space-between">
+    <div style="font-size:32px;font-weight:700">Posts</div>
+    <button onClick="{{toggleMenu}}" aria-label="New" style="border:none;background:#533feb;color:#fff;border-radius:22px;width:44px;height:44px;font-size:24px">+</button>
+  </div>
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="margin:0 20px 8px auto;width:220px;background:#fff;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.15);overflow:hidden">
+      <a href="PhoneEditor.dc.html" style="display:block;padding:14px 16px;color:#1d1d1f;border-bottom:1px solid #ececf0">New post</a>
+      <a href="PhoneShare.dc.html" style="display:block;padding:14px 16px;color:#1d1d1f;border-bottom:1px solid #ececf0">New link post</a>
+      <a href="PhoneEditor.dc.html" style="display:block;padding:14px 16px;color:#1d1d1f">New note</a>
+    </div>
+  </sc-if>
+  <div role="tablist" style="margin:8px 20px;display:flex;background:#e3e3e8;border-radius:9px;padding:2px">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+      <button role="tab" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+    </sc-for>
+  </div>
+  <div style="flex:1;padding:8px 20px;display:flex;flex-direction:column;gap:10px;overflow:hidden">
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+      <a href="PhoneEditor.dc.html" style="display:block;background:#fff;border-radius:14px;padding:14px 16px;color:#1d1d1f">
+        <div style="font-weight:600">{{r.title}}</div>
+        <div style="color:#6e6e75;font-size:13px;margin-top:4px">{{r.meta}}</div>
+        <div style="margin-top:8px"><span style="{{r.chipStyle}}">{{r.chip}}</span></div>
+      </a>
+    </sc-for>
+  </div>
+  <div style="height:84px;background:rgba(255,255,255,.92);border-top:1px solid #d9d9de;display:flex;justify-content:space-around;padding-top:10px;font-size:11px">
+    <span style="color:#533feb;font-weight:600;text-align:center">Posts</span>
+    <span style="color:#6e6e75;text-align:center">Site</span>
+    <span style="color:#6e6e75;text-align:center">Activity</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { tab: 'Drafts', menu: false }; }
+  renderVals() {
+    const chip = (bg, fg) => `background:${bg};color:${fg};border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600`;
+    const data = {
+      'Drafts': [
+        { title: '2026 Happy Valley 70.3 Race Recap', meta: 'Post · Draft PR #101', chip: '3 checks passing', chipStyle: chip('#e2f4e6', '#146c2e') },
+        { title: 'Link: [page title from Safari]', meta: 'Link post · Draft PR #102', chip: 'Spelling failed', chipStyle: chip('#fdebd8', '#8a3a00') },
+        { title: 'Untitled note', meta: 'Note · on this iPhone only', chip: 'Not synced yet', chipStyle: chip('#ececf0', '#45454b') }
+      ],
+      'In review': [
+        { title: 'chore: rename tag remote to work', meta: 'Site change · PR #100', chip: 'Ready to merge', chipStyle: chip('#e6e3fd', '#2c1fa8') }
+      ],
+      'Published': [
+        { title: 'Artemis II', meta: 'Post · Apr 12, 2026', chip: 'Live', chipStyle: chip('#e2f4e6', '#146c2e') },
+        { title: 'Chicago Marathon Race Report', meta: 'Post · Oct 22, 2025', chip: 'Live', chipStyle: chip('#e2f4e6', '#146c2e') },
+        { title: 'Remote Work Has Always Been My Reality', meta: 'Post · Mar 2, 2025', chip: 'Live', chipStyle: chip('#e2f4e6', '#146c2e') }
+      ]
+    };
+    const on = 'flex:1;border:none;border-radius:7px;padding:7px 0;background:#fff;font-weight:600;font-size:13px';
+    const off = 'flex:1;border:none;border-radius:7px;padding:7px 0;background:transparent;color:#45454b;font-size:13px';
+    return {
+      tabs: ['Drafts', 'In review', 'Published'].map(l => ({ label: l, style: l === this.state.tab ? on : off, pick: () => this.setState({ tab: l }) })),
+      rows: data[this.state.tab],
+      menuOpen: this.state.menu,
+      toggleMenu: () => this.setState({ menu: !this.state.menu })
+    };
+  }
+}
+</script>
+</body>
+</html>

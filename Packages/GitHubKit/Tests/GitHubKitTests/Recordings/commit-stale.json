@@ -1,0 +1,1 @@
+{"data":{"createCommitOnBranch":null},"errors":[{"type":"STALE_DATA","path":["createCommitOnBranch"],"locations":[{"line":1,"column":58}],"message":"Expected branch to point to \"3591926d7fd1c12d70869c4ceba7ded4aec08a27\" but it did not. Pull and try again."}]}

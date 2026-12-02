@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPhone share extension</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#533feb;text-decoration:none}a:hover{color:#3b28c9}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#6b6b73;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;color:#1d1d1f;font-size:15px;display:flex;flex-direction:column;border-radius:44px;overflow:hidden;border:1px solid #d1d1d6">
+  <div aria-hidden="true" style="height:110px;padding:60px 20px 0;color:#e6e6ea;font-size:13px">Safari · [article you are reading]</div>
+  <div style="flex:1;background:#f2f2f7;border-radius:14px 14px 0 0;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;padding:16px;border-bottom:1px solid #d9d9de">
+      <span style="color:#533feb">Cancel</span>
+      <div style="flex:1;text-align:center;font-weight:600">New link post</div>
+      <button onClick="{{save}}" style="border:none;background:none;color:#533feb;font-weight:700">Save</button>
+    </div>
+    <sc-if value="{{editing}}" hint-placeholder-val="{{ true }}">
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
+        <div style="background:#fff;border-radius:12px;padding:12px;display:flex;gap:12px;align-items:center">
+          <div role="img" aria-label="Page thumbnail" style="width:56px;height:56px;border-radius:8px;background:#d9dbe4;flex:none"></div>
+          <div style="min-width:0"><div style="font-weight:600">[Page title from metadata]</div><div style="color:#6e6e75;font-size:13px;margin-top:2px">[site domain] · fills link_url</div></div>
+        </div>
+        <label style="background:#fff;border-radius:12px;padding:12px;display:block;color:#6e6e75;font-size:13px">Title<input value="[Page title from metadata]" style="display:block;width:100%;box-sizing:border-box;border:none;font:inherit;font-size:15px;color:#1d1d1f;margin-top:4px;padding:0"></label>
+        <label style="background:#fff;border-radius:12px;padding:12px;display:block;color:#6e6e75;font-size:13px">Your take<textarea rows="6" style="display:block;width:100%;box-sizing:border-box;border:none;font:inherit;font-size:15px;color:#1d1d1f;margin-top:4px;padding:0;resize:none">Just nails exactly what I have been thinking…</textarea></label>
+        <div style="background:#fff;border-radius:12px;padding:12px;color:#6e6e75;font-size:13px">Tags<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><span style="background:#dcd8fb;color:#2c1fa8;border-radius:6px;padding:3px 8px">apple</span><span style="background:#dcd8fb;color:#2c1fa8;border-radius:6px;padding:3px 8px">hardware</span><span style="border:1px dashed #b5b5bd;border-radius:6px;padding:3px 8px">+ tag</span></div></div>
+        <div style="color:#6e6e75;font-size:12px;padding:0 4px">Saved to Masthead. The app opens the branch and draft PR the next time it syncs.</div>
+      </div>
+    </sc-if>
+    <sc-if value="{{saved}}" hint-placeholder-val="{{ false }}">
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px;text-align:center">
+        <div style="width:56px;height:56px;border-radius:28px;background:#e2f4e6;color:#146c2e;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700">✓</div>
+        <div style="font-size:17px;font-weight:700">Link post saved</div>
+        <div style="color:#5b5b62">Becomes Draft PR “feat: [page title]” on next sync.</div>
+        <a href="PhoneList.dc.html" style="margin-top:8px;background:#533feb;color:#fff;border-radius:10px;padding:10px 18px;font-weight:600">Open in Masthead</a>
+        <button onClick="{{again}}" style="border:none;background:none;color:#533feb">Back to the form</button>
+      </div>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { saved: false }; }
+  renderVals() {
+    return { editing: !this.state.saved, saved: this.state.saved, save: () => this.setState({ saved: true }), again: () => this.setState({ saved: false }) };
+  }
+}
+</script>
+</body>
+</html>

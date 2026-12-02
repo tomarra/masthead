@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPad editor with preview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;600;900&display=swap">
+<style>
+body{margin:0}
+a{color:#533feb;text-decoration:none}a:hover{color:#3b28c9}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1194px;height:834px;box-sizing:border-box;background:#fff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;color:#1d1d1f;font-size:15px;display:flex;flex-direction:column;border-radius:18px;overflow:hidden;border:1px solid #d9d9de">
+  <div style="height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #ececf0">
+    <span style="color:#533feb">‹ Drafts</span>
+    <div style="flex:1;text-align:center;font-weight:600">2026 Happy Valley 70.3 Race Recap</div>
+    <div role="group" aria-label="Editor mode" style="display:flex;background:#ececf0;border-radius:9px;padding:2px"><span style="background:#fff;border-radius:7px;padding:5px 12px;font-weight:600;font-size:13px">Write</span><span style="padding:5px 12px;font-size:13px;color:#45454b">Markdown</span></div>
+    <span style="background:#dcd8fb;color:#2c1fa8;border-radius:9px;padding:6px 12px;font-size:13px;font-weight:600">Preview on</span>
+    <span style="background:#533feb;color:#fff;border-radius:9px;padding:6px 14px;font-size:13px;font-weight:600">Publish</span>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <section aria-label="Editor" style="flex:1;padding:28px 36px;font-family:'New York',Georgia,serif;font-size:17px;line-height:1.6;border-right:1px solid #ececf0;overflow:hidden">
+      <div style="font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:#146c2e;margin-bottom:12px">Draft PR #101 · ✓ 3 checks · synced</div>
+      <div style="font-family:-apple-system,system-ui,sans-serif;font-size:22px;font-weight:700">Swim</div>
+      <p style="margin:12px 0">The swim setup at Happy Valley was fairly straight forward. Beach entry into a calm lake with a triangle course that you can mentally break into thirds.</p>
+      <div style="border:1px solid #e3e3e8;border-radius:12px;padding:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px">
+        <div role="img" aria-label="Photo placeholder" style="height:150px;border-radius:8px;background:#d9dbe4;display:flex;align-items:center;justify-content:center;color:#5b5b62">2026_Happy_Valley_Swim.webp</div>
+        <div style="margin-top:8px;color:#45454b"><i>All smiles since I haven't looked at my watch yet.</i></div>
+      </div>
+      <p style="margin:12px 0">When I got out of the water and looked at my watch, I saw 38 minutes.</p>
+    </section>
+    <section aria-label="Preview" style="width:520px;background:#f4f4f6;padding:20px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;gap:8px;font-size:12px"><span style="background:#fff;border-radius:7px;padding:4px 10px;font-weight:600">Post page</span><span style="padding:4px 10px;color:#45454b">Home card</span><span style="padding:4px 10px;color:#45454b">Phone width</span><span style="flex:1"></span><span style="color:#6e6e75;padding-top:4px">Site CSS · cached Nov 30</span></div>
+      <div style="flex:1;background:#fff;border-radius:12px;padding:28px;font-family:'Work Sans',Helvetica,sans-serif;color:#1e2740;overflow:hidden">
+        <div role="img" aria-label="Hero image placeholder" style="height:120px;border-radius:6px;background:#d9dbe4"></div>
+        <div style="font-size:26px;font-weight:900;line-height:1.15;margin-top:18px">2026 Happy Valley 70.3 Race Recap</div>
+        <div style="color:#6a6d76;font-size:13px;margin-top:8px">22 Jun 2026 – 13 min read</div>
+        <div style="font-size:20px;font-weight:900;margin-top:18px">Swim</div>
+        <p style="font-size:15px;line-height:1.6;margin:8px 0">The swim setup at Happy Valley was fairly straight forward. Beach entry into a calm lake with a triangle course…</p>
+        <div style="display:inline-block;background:#f0f0f0;border-radius:4px;padding:3px 8px;font-size:12px">triathlon</div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1194,"height":834}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

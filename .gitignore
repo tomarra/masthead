@@ -1,0 +1,8 @@
+.DS_Store
+# Generated from project.yml by xcodegen
+Masthead.xcodeproj/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcresult

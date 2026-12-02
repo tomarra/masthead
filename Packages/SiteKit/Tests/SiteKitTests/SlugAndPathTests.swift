@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+@testable import SiteKit
+
+@Suite("Slugs, filenames and permalinks")
+struct SlugAndPathTests {
+    @Test("Slugs from titles", arguments: [
+        ("2026 Happy Valley 70.3 Race Recap", "2026-Happy-Valley-70.3-Race-Recap"),
+        ("Let's Try This Again", "Lets-Try-This-Again"),
+        ("GitHub for Mac", "GitHub-for-Mac"),
+        ("Rework - Book Review", "Rework-Book-Review"),
+        ("Inverted Scrolling?!? My laptop is not an iPad!", "Inverted-Scrolling-My-laptop-is-not-an-iPad"),
+        ("Flashlight for S40 1.0.0", "Flashlight-for-S40-1.0.0"),
+        ("Café — Crème brûlée", "Cafe-Creme-brulee"),
+        ("Version 2. Done.", "Version-2-Done"),
+        ("  spaced   out  ", "spaced-out"),
+    ])
+    func slugs(title: String, slug: String) {
+        #expect(Slug.make(from: title) == slug)
+        #expect(Slug.isValid(slug))
+    }
+
+    @Test("Note slugs use the first five words")
+    func noteSlug() {
+        #expect(Slug.make(fromNoteText: "Just finished a 5k swim in the lake this morning") == "Just-finished-a-5k-swim")
+    }
+
+    @Test("Note slugs fall back to the time in Chicago")
+    func timeSlug() {
+        // 19:32 UTC on June 22 is 14:32 in Chicago (CDT).
+        let date = Date(timeIntervalSince1970: 1_782_156_720)
+        #expect(Slug.make(fromTime: date) == "1432")
+    }
+
+    @Test("Invalid slugs", arguments: ["", "-a", "a-", "a--b", "a b", "a/b", "über"])
+    func invalid(_ slug: String) {
+        #expect(!Slug.isValid(slug))
+    }
+
+    @Test("Paths and permalinks")
+    func paths() throws {
+        let path = PostPath(date: PostDate(year: 2026, month: 6, day: 22), slug: "2026-Happy-Valley-70.3")
+        #expect(path.filename == "2026-06-22-2026-Happy-Valley-70.3.md")
+        #expect(path.repoPath == "_posts/2026-06-22-2026-Happy-Valley-70.3.md")
+        #expect(path.permalink == "/2026/06/22/2026-Happy-Valley-70.3.html")
+        #expect(path.url().absoluteString == "https://tomarra.com/2026/06/22/2026-Happy-Valley-70.3.html")
+        #expect(path.newPostBranch == "post/2026-06-22-2026-Happy-Valley-70.3")
+        #expect(PostPath(path: path.repoPath) == path)
+    }
+
+    @Test("Non-post paths don't parse", arguments: ["README.md", "_posts/2026-06-22.md", "_posts/2026-06-22-.md", "_posts/x-y-z-w.md", "_posts/2026-06-22-a.markdown"])
+    func badPaths(_ path: String) {
+        #expect(PostPath(path: path) == nil)
+    }
+
+    @Test("Dates parse loosely and print zero-padded")
+    func dates() {
+        #expect(PostDate(parsing: "2019-3-5")?.description == "2019-03-05")
+        #expect(PostDate(parsing: "2026-06-22 08:00:00 -0500") == PostDate(year: 2026, month: 6, day: 22))
+        #expect(PostDate(parsing: "2026-13-01") == nil)
+        #expect(PostDate(parsing: "June 22") == nil)
+    }
+
+    @Test("Today is computed in America/Chicago")
+    func today() {
+        // 2026-06-23 03:00 UTC is still June 22 in Chicago.
+        let lateEvening = Date(timeIntervalSince1970: 1_782_183_600)
+        #expect(PostDate.today(now: lateEvening) == PostDate(year: 2026, month: 6, day: 22))
+    }
+
+    @Test("Typed tags are normalized")
+    func tagNormalize() {
+        #expect(Tags.normalize("Iron Man") == "ironman")
+        #expect(Tags.split("software  mac") == ["software", "mac"])
+    }
+}

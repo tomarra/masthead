@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPhone editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#533feb;text-decoration:none}a:hover{color:#3b28c9}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#fff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;color:#1d1d1f;font-size:15px;display:flex;flex-direction:column;border-radius:44px;overflow:hidden;border:1px solid #d1d1d6">
+  <div style="padding:54px 16px 8px;display:flex;align-items:center;gap:8px">
+    <a href="PhoneList.dc.html">‹ Posts</a>
+    <div style="flex:1"></div>
+    <button onClick="{{toggle}}" style="border:none;background:#ececf0;border-radius:8px;padding:6px 10px;font-size:13px">{{toggleLabel}}</button>
+    <button aria-label="Post details" style="border:none;background:#ececf0;border-radius:8px;padding:6px 10px;font-size:13px">Details</button>
+    <span style="background:#533feb;color:#fff;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600">Publish</span>
+  </div>
+  <div style="padding:0 20px 8px;font-size:12px;color:#146c2e">Draft PR #101 · ✓ 3 checks · synced 12 s ago</div>
+  <sc-if value="{{isWrite}}" hint-placeholder-val="{{ true }}">
+    <div style="flex:1;padding:8px 20px;font-family:'New York',Georgia,serif;font-size:17px;line-height:1.55;overflow:hidden">
+      <div style="font-family:-apple-system,system-ui,sans-serif;font-size:24px;font-weight:700;line-height:1.2">2026 Happy Valley 70.3 Race Recap</div>
+      <div style="font-family:-apple-system,system-ui,sans-serif;font-size:19px;font-weight:700;margin-top:16px">T1</div>
+      <p style="margin:8px 0">Running up the beach I was already thinking about the bike. <b>Two big climbs</b> were going to decide the day.<span style="background:#533feb;width:2px;height:19px;display:inline-block;vertical-align:middle;margin-left:1px"></span></p>
+    </div>
+  </sc-if>
+  <sc-if value="{{isMd}}" hint-placeholder-val="{{ false }}">
+    <pre style="flex:1;margin:0;padding:8px 20px;font-family:'SF Mono',Menlo,monospace;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow:hidden"><span style="color:#8a8a92">---
+layout: post
+title: 2026 Happy Valley 70.3 Race Recap
+tags: triathlon
+---</span>
+
+<span style="color:#533feb">## T1</span>
+
+Running up the beach I was already thinking about the bike. **Two big climbs** were going to decide the day.</pre>
+  </sc-if>
+  <div role="toolbar" aria-label="Formatting" style="display:flex;justify-content:space-between;padding:10px 16px;background:#f2f2f7;border-top:1px solid #d9d9de;font-size:15px">
+    <button aria-label="Bold" style="border:none;background:none;font-weight:700;width:40px;height:40px">B</button>
+    <button aria-label="Italic" style="border:none;background:none;font-style:italic;width:40px;height:40px">I</button>
+    <button aria-label="Heading" style="border:none;background:none;width:40px;height:40px">H2</button>
+    <button aria-label="Link" style="border:none;background:none;width:40px;height:40px">Link</button>
+    <button aria-label="List" style="border:none;background:none;width:40px;height:40px">List</button>
+    <button aria-label="Insert image" style="border:none;background:none;width:44px;height:40px;color:#533feb;font-weight:600">+ Img</button>
+  </div>
+  <div aria-hidden="true" style="height:290px;background:#d1d3d9;display:flex;align-items:center;justify-content:center;color:#6e6e75;font-size:13px">System keyboard</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { md: false }; }
+  renderVals() {
+    const md = this.state.md;
+    return { isWrite: !md, isMd: md, toggleLabel: md ? 'Write' : 'Markdown', toggle: () => this.setState({ md: !md }) };
+  }
+}
+</script>
+</body>
+</html>

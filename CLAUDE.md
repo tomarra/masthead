@@ -35,3 +35,11 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 - Front matter: `layout` (`post` | `link_post` | `micro`), `title`, `description`, `link_url`, `date`, `image` (bare filename in `images/posts/`), `tags` (space-separated).
 - Images in posts: `![alt]({{site.baseurl}}/images/posts/x.webp)` with an optional `_caption_` on the next line; image pairs use `<div class="image-pair">` with two `<figure>` elements.
 - CI on PRs: semantic PR title, `jekyll build`, cspell against `.vscode/cspell.json` (lowercase words). Push to `main` deploys via "Deploy Jekyll site to Pages".
+
+## Commands
+
+- `xcodegen generate`: regenerate `Masthead.xcodeproj` from `project.yml` (the project is not committed).
+- `scripts/test.sh [macos|ios]`: all package and app tests on macOS and the iOS simulator.
+- `scripts/update-site-fixtures.sh`: refresh `Packages/SiteKit/Tests/Fixtures` from the live site repo.
+- libwebp is vendored in `Packages/MediaKit/Sources/CWebP` (see `VENDORED.md`); don't edit it.
+- GitHubKit tests replay `Tests/GitHubKitTests/Recordings`; never hit the live API in tests.

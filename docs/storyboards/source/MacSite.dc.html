@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mac link health</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#533feb;text-decoration:none}a:hover{color:#3b28c9}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;color:#1d1d1f;font-size:13px;display:flex;flex-direction:column">
+  <div style="height:52px;display:flex;align-items:center;gap:16px;padding:0 16px;background:#f6f6f8;border-bottom:1px solid #d9d9de">
+    <div style="display:flex;gap:8px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:6px;background:#ff5f57"></span><span style="width:12px;height:12px;border-radius:6px;background:#febc2e"></span><span style="width:12px;height:12px;border-radius:6px;background:#28c840"></span></div>
+    <div style="width:150px;font-weight:600">Masthead</div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <nav aria-label="Sections" style="width:220px;box-sizing:border-box;padding:16px 12px;background:#ececf0;border-right:1px solid #d9d9de;display:flex;flex-direction:column;gap:2px">
+      <div style="font-size:11px;font-weight:600;color:#6e6e75;padding:4px 8px">WRITING</div>
+      <a href="Main.dc.html" style="padding:6px 8px;color:#1d1d1f">Drafts</a>
+      <div style="padding:6px 8px">In review</div>
+      <div style="padding:6px 8px">Published</div>
+      <div style="font-size:11px;font-weight:600;color:#6e6e75;padding:16px 8px 4px">SITE</div>
+      <div style="padding:6px 8px">Pages</div>
+      <div style="padding:6px 8px">Tags</div>
+      <div style="padding:6px 8px">Settings</div>
+      <div style="padding:6px 8px">Images and assets</div>
+      <div style="display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;background:#dcd8fb;color:#2c1fa8;font-weight:600"><span>Link health</span><span>2</span></div>
+      <div style="padding:6px 8px">Dictionary</div>
+      <div style="padding:6px 8px">Activity</div>
+    </nav>
+    <main style="flex:1;background:#fff;padding:32px 48px;display:flex;flex-direction:column;gap:24px;min-width:0">
+      <div style="display:flex;align-items:flex-end;gap:16px">
+        <div style="flex:1"><div style="font-size:24px;font-weight:700">Link health</div><div style="color:#5b5b62;margin-top:4px">From the weekly Site Link Check run · issue “Link Checker Report” · last run Sunday 6:00 PM</div></div>
+        <button style="border:1px solid #d0d0d6;background:#fff;border-radius:8px;padding:8px 14px">Run checker now</button>
+        <button style="border:none;background:#533feb;color:#fff;border-radius:8px;padding:8px 14px;font-weight:600">Open fix PR (1 change)</button>
+      </div>
+      <div style="border:1px solid #ececf0;border-radius:12px;overflow:hidden">
+        <div style="display:grid;grid-template-columns:2fr 3fr 1fr 2fr;gap:16px;padding:10px 16px;background:#f6f6f8;color:#6e6e75;font-size:11px;font-weight:600"><span>POST</span><span>BROKEN LINK</span><span>STATUS</span><span>ACTION</span></div>
+        <div style="display:grid;grid-template-columns:2fr 3fr 1fr 2fr;gap:16px;padding:14px 16px;border-top:1px solid #ececf0;align-items:center">
+          <span><b>Photo Backups</b><br><span style="color:#6e6e75">Aug 15, 2014</span></span>
+          <span style="color:#45454b;word-break:break-all">[old link URL from the report]</span>
+          <span><span style="background:#fde3d3;color:#8a2a05;border-radius:6px;padding:2px 8px;font-weight:600">404</span></span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap"><span style="background:#e2f4e6;color:#146c2e;border-radius:6px;padding:4px 10px;font-weight:600">Replaced · in PR</span></span>
+        </div>
+        <div style="display:grid;grid-template-columns:2fr 3fr 1fr 2fr;gap:16px;padding:14px 16px;border-top:1px solid #ececf0;align-items:center">
+          <span><b>GitHub for Mac</b><br><span style="color:#6e6e75">Jun 22, 2011</span></span>
+          <span style="color:#45454b;word-break:break-all">[old link URL from the report]</span>
+          <span><span style="background:#fdebd8;color:#8a3a00;border-radius:6px;padding:2px 8px;font-weight:600">Timeout</span></span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap"><button style="border:1px solid #d0d0d6;background:#fff;border-radius:6px;padding:4px 10px">Replace…</button><button style="border:1px solid #d0d0d6;background:#fff;border-radius:6px;padding:4px 10px">Unlink</button><button style="border:1px solid #d0d0d6;background:#fff;border-radius:6px;padding:4px 10px">Ignore</button></span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px">
+        <div style="background:#f6f6f8;border-radius:12px;padding:16px"><b>Replace…</b><div style="color:#5b5b62;margin-top:6px;line-height:1.5">Opens the post at the link, with an Internet Archive suggestion, and edits it in place.</div></div>
+        <div style="background:#f6f6f8;border-radius:12px;padding:16px"><b>Unlink</b><div style="color:#5b5b62;margin-top:6px;line-height:1.5">Keeps the words and removes the link.</div></div>
+        <div style="background:#f6f6f8;border-radius:12px;padding:16px"><b>Ignore</b><div style="color:#5b5b62;margin-top:6px;line-height:1.5">Adds the URL to .lycheeignore in the same PR.</div></div>
+      </div>
+      <div style="color:#5b5b62">All fixes ride on one branch, fix/links-2026-12-02. Merging the PR closes the report issue.</div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
