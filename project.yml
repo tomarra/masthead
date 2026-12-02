@@ -7,14 +7,18 @@ options:
     macOS: "27.0"
   createIntermediateGroups: true
   groupSortPosition: top
+  # The Xcode the runner should have; scripts/ci/check-ci-tools.sh warns on a mismatch.
+  xcodeVersion: "27.2"
 
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1"
+    # The Version Bump workflow rewrites MARKETING_VERSION; keep it on this one line.
+    # Xcode Cloud assigns the real build number at upload, so CURRENT_PROJECT_VERSION stays 1.
+    MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Personal Apple team. Needed to run on devices, use the Keychain on macOS and ship to TestFlight.
-    DEVELOPMENT_TEAM: KXYM4B4J29  # personal account, not Cloudgate Studios
+    # Personal Apple team (not Cloudgate Studios). Needed for devices, the macOS Keychain and TestFlight.
+    DEVELOPMENT_TEAM: "KXYM4B4J29"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
@@ -54,6 +58,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Masthead
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        # Only Apple's own encryption (HTTPS, Keychain), which is exempt from export paperwork.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"

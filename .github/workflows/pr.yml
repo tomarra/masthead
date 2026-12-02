@@ -1,0 +1,82 @@
+name: PR
+
+# The quick checks on every PR, each on the machine it needs. Tests runs on the
+# self-hosted Mac mini: every package and the app on macOS and the iOS simulator,
+# then unsigned Release builds checked for upload problems. Semantic title runs on Linux.
+#
+# "Tests" and "Semantic title" are required checks on main. A docs-only PR still
+# reports Tests, as a pass, which a `paths-ignore` filter wouldn't do: the required
+# check would wait forever.
+#
+# This repo is public and Tests runs on a personal Mac. A fork's PR runs its own copy of
+# this file, so the `if:` below isn't the real guard: the repo setting that requires
+# approval before workflows from outside contributors run is. Keep it on.
+#
+# This doesn't run on `edited`, which also fires for description edits. That would
+# either restart Tests, or skip it, and a skip can replace a failure on the same
+# commit. So after fixing a PR title, re-run the failed Semantic title job.
+
+on:
+  pull_request:
+
+# A new push makes the run for the old one pointless, and there's only one runner.
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    # A fork's code must never run on the Mac mini.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 45
+    env:
+      # Outside the workspace, so builds stay incremental between runs.
+      DERIVED_DATA: ${{ github.workspace }}/../DerivedData
+    steps:
+      # Credentials aren't persisted because this workspace outlives the job.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # A PR checks out as a merge commit, so its first parent is the base branch.
+      # The list is read first so that a failed `git diff` fails the job rather than
+      # looking like nothing changed. An empty list still runs the tests.
+      - name: Look for changes that need testing
+        id: changes
+        shell: bash
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/)|\.md$' <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs changed, so there's nothing to test."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the runner's tools
+        if: steps.changes.outputs.run == 'true'
+        run: scripts/ci/check-ci-tools.sh
+
+      - name: Tests and Release builds
+        if: steps.changes.outputs.run == 'true'
+        run: scripts/test.sh all
+
+  semantic-title:
+    name: Semantic title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      # Checks the title against Conventional Commits (feat:, fix:, chore(deps): ...).
+      # With squash merging, the title becomes the commit subject on main. The action
+      # fetches the current title, so a re-run sees an edited one.
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
