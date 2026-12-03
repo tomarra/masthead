@@ -93,3 +93,4 @@ What has to exist once, outside this repository, before the first release:
 5. **Repository settings:** squash merge only, using the PR title; delete head branches; allow auto-merge; external contributors need approval for workflows; read-only default workflow token.
 6. **Ruleset on `main`:** no deletion or force-push, changes through PRs with squash merges only, and the required checks `Tests` and `Semantic title`.
 7. **Xcode Cloud workflow** as in the table above.
+8. **App Group** `group.com.tomarra.masthead`, registered in the Developer portal (Identifiers > App Groups) and enabled on the `com.tomarra.masthead` App ID, and on each extension's App ID as they're added. Automatic signing then puts it in the profiles, locally and in Xcode Cloud. Test runs sign ad hoc without it (`scripts/adhoc.entitlements`), so the app imports nothing there.

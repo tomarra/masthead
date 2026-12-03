@@ -30,6 +30,7 @@ packages:
   EditorKit: { path: Packages/EditorKit }
   MediaKit: { path: Packages/MediaKit }
   PreviewKit: { path: Packages/PreviewKit }
+  CaptureKit: { path: Packages/CaptureKit }
 
 targets:
   Masthead:
@@ -43,6 +44,18 @@ targets:
       - package: EditorKit
       - package: MediaKit
       - package: PreviewKit
+      - package: CaptureKit
+    info:
+      # Merged with the generated Info.plist; only what INFOPLIST_KEY_ settings can't express.
+      path: Masthead/Info.plist
+      properties:
+        # xcodegen writes literal versions otherwise; keep both on the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # masthead://draft/<uuid> and masthead://new/<post|link|note>; see CaptureKit's MastheadLink.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.tomarra.masthead
+            CFBundleURLSchemes: [masthead]
     entitlements:
       path: Masthead/Masthead.entitlements
       properties:
@@ -53,6 +66,9 @@ targets:
         # Gives the macOS build an app identifier, which the data-protection Keychain requires.
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.tomarra.masthead
+        # The share extensions, widget and intents leave captures here for the app (CaptureKit).
+        com.apple.security.application-groups:
+          - group.com.tomarra.masthead
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead

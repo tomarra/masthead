@@ -1,3 +1,4 @@
+import CaptureKit
 import GitHubKit
 import SwiftUI
 
@@ -19,11 +20,23 @@ struct RootView: View {
     /// One library per sign-in, so a new token never talks through the old client.
     @State private var library: Library?
     @State private var drafts: Drafts?
+    /// A `masthead://` link waiting for the main view, such as one opened before sign-in finished.
+    @State private var link: MastheadLink?
 
     var body: some View {
+        content
+            .onOpenURL { url in
+                if let opened = MastheadLink(url: url) { link = opened }
+            }
+            // On the Mac, open links in the existing window instead of a new one.
+            .handlesExternalEvents(preferring: [MastheadLink.scheme], allowing: ["*"])
+    }
+
+    @ViewBuilder
+    private var content: some View {
         #if DEBUG
         if let demo = demoLibrary {
-            MainView(library: demo, drafts: demoDrafts)
+            MainView(library: demo, drafts: demoDrafts, link: $link)
         } else {
             signInFlow
         }
@@ -51,7 +64,7 @@ struct RootView: View {
         case .signedIn:
             Group {
                 if let library, let drafts {
-                    MainView(library: library, drafts: drafts)
+                    MainView(library: library, drafts: drafts, link: $link)
                 } else {
                     ProgressView()
                 }
@@ -59,7 +72,7 @@ struct RootView: View {
             .task {
                 if library == nil, let client = session.client() {
                     library = Library(source: client)
-                    drafts = Drafts(remote: client)
+                    drafts = Drafts(remote: client, captures: .shared())
                 }
             }
         }

@@ -32,6 +32,9 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 - `Packages/EditorKit`: TextKit 2 editor (Write and Markdown modes)
 - `Packages/MediaKit`: image pipeline and WebP encoding
 - `Packages/PreviewKit`: WKWebView preview with the site's CSS
+- `Packages/CaptureKit`: the extensions' hand-off (`PendingCapture`, `CaptureStore` in App Group
+  `group.com.tomarra.masthead`, `masthead://` links). Foundation only, so extensions can link it; the app
+  imports captures into drafts in `Masthead/Capture/CaptureImport.swift`.
 
 ## Site facts the code relies on
 
