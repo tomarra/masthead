@@ -45,6 +45,9 @@ public struct PendingCapture: Codable, Hashable, Sendable, Identifiable {
     /// When it was captured: the draft's date, and a note's time-based slug when it has no words.
     public var createdAt: Date
     public var images: [Image]
+    /// "Add to draft …": append the body and images to this existing local draft (an id from
+    /// `DraftList`) instead of starting a new one. When that draft is gone, the app makes a new post.
+    public var appendTo: UUID?
 
     public init(
         id: UUID = UUID(),
@@ -54,7 +57,8 @@ public struct PendingCapture: Codable, Hashable, Sendable, Identifiable {
         body: String = "",
         tags: [String] = [],
         createdAt: Date = .now,
-        images: [Image] = []
+        images: [Image] = [],
+        appendTo: UUID? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -64,10 +68,11 @@ public struct PendingCapture: Codable, Hashable, Sendable, Identifiable {
         self.tags = tags
         self.createdAt = createdAt
         self.images = images
+        self.appendTo = appendTo
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, linkURL = "link_url", body, tags, createdAt = "created_at", images
+        case id, kind, title, linkURL = "link_url", body, tags, createdAt = "created_at", images, appendTo = "append_to"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -80,5 +85,6 @@ public struct PendingCapture: Codable, Hashable, Sendable, Identifiable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         images = try c.decodeIfPresent([Image].self, forKey: .images) ?? []
+        appendTo = try c.decodeIfPresent(UUID.self, forKey: .appendTo)
     }
 }

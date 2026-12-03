@@ -72,7 +72,7 @@ struct RootView: View {
             .task {
                 if library == nil, let client = session.client() {
                     library = Library(source: client)
-                    drafts = Drafts(remote: client, captures: .shared())
+                    drafts = Drafts(remote: client, captures: .shared(), draftList: .shared())
                 }
             }
         }

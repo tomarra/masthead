@@ -44,6 +44,20 @@ struct ImagePipelineTests {
         #expect(result.webPData.count < input.count * 4, "a 2400 px WebP shouldn't balloon")
     }
 
+    @Test("Reading from a file gives the same metadata-free WebP as reading its bytes")
+    func processesFile() throws {
+        let url = try #require(Bundle.module.url(forResource: "gps-tagged", withExtension: "heic", subdirectory: "Fixtures"))
+        let fromFile = try ImagePipeline.process(contentsOf: url)
+        let fromData = try ImagePipeline.process(Self.gpsTaggedHEIC())
+        #expect(fromFile.webPData == fromData.webPData)
+        #expect(fromFile.originalByteCount == fromData.originalByteCount)
+        #expect(fromFile.originalType == UTType.heic.identifier)
+        #expect(try Self.properties(of: fromFile.webPData)[kCGImagePropertyGPSDictionary] == nil)
+
+        let missing = URL.temporaryDirectory.appending(path: "missing-\(UUID().uuidString).heic")
+        #expect(throws: ImagePipelineError.unreadableImage) { try ImagePipeline.process(contentsOf: missing) }
+    }
+
     @Test("Orientation is applied and the long edge is capped at 2400 px")
     func orientsAndDownscales() throws {
         let result = try ImagePipeline.process(Self.gpsTaggedHEIC())
