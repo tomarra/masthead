@@ -5,14 +5,25 @@ import SyncEngine
 
 /// Sections → posts → post, collapsing to a stack on iPhone.
 struct MainView: View {
-    @Environment(Session.self) private var session
+    let workspace: Workspace
+
+    var body: some View {
+        SplitView(library: workspace.library, drafts: workspace.drafts, site: workspace.site)
+            .environment(workspace.linkHealth)
+            #if os(macOS)
+            // Room for the sidebar, the list and a readable editor; the window can't shrink below it.
+            .frame(minWidth: 1000, minHeight: 600)
+            #endif
+    }
+}
+
+private struct SplitView: View {
+    @Environment(AppModel.self) private var model
     @Environment(LinkHealth.self) private var linkHealth
-    @State var library: Library
-    @State var drafts: Drafts
+    let library: Library
+    let drafts: Drafts
     /// The Site section's maintenance PR and screens.
-    @State var site: SiteMaintenance
-    /// A `masthead://` link to handle, cleared once handled.
-    @Binding var link: MastheadLink?
+    let site: SiteMaintenance
     @Environment(\.scenePhase) private var scenePhase
     @State private var columns = NavigationSplitViewVisibility.all
 
@@ -82,11 +93,11 @@ struct MainView: View {
                 break
             }
         }
-        .onChange(of: link, initial: true) { _, link in
+        .onChange(of: model.link, initial: true) { _, link in
             guard let link else { return }
             library.section = .drafts
             drafts.open(link)
-            self.link = nil
+            model.link = nil
         }
         .task {
             // An extension saved while the app is running (the Mac, or iPad side by side).

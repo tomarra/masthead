@@ -24,19 +24,30 @@ struct PostDetailView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItemGroup {
-                    if drafts.canSync {
-                        Button("Edit", systemImage: "square.and.pencil") { edit() }
-                            .disabled(text == nil)
-                            .help("Fix a typo or update this post; it opens as a draft with its own PR")
-                    }
-                    Button("Open on tomarra.com", systemImage: "safari") {
-                        openURL(Site.url.appending(path: String(post.permalink.dropFirst())))
-                    }
+            .toolbar(id: "post") {
+                ToolbarItem(id: "edit") {
+                    Button("Edit", systemImage: "square.and.pencil") { edit() }
+                        .disabled(text == nil || !drafts.canSync)
+                        .help("Fix a typo or update this post; it opens as a draft with its own PR")
+                }
+                ToolbarItem(id: "openOnSite") {
+                    Button("Open on tomarra.com", systemImage: "safari") { openURL(post.liveURL) }
+                        .help("Open the post on tomarra.com")
+                }
+                ToolbarItem(id: "share", showsByDefault: false) {
+                    ShareLink(item: post.liveURL)
+                }
+                ToolbarItem(id: "preview") {
+                    PreviewToggles()
+                }
+                ToolbarItem(id: "inspector") {
                     InspectorToggle(isPresented: inspector.binding(wide: sizeClass != .compact))
                 }
             }
+            .focusedSceneValue(\.postActions, PostActions(
+                edit: text != nil && drafts.canSync ? { edit() } : nil,
+                openOnSite: { openURL(post.liveURL) }))
+            .focusedSceneValue(\.inspectorVisibility, inspector.binding(wide: sizeClass != .compact))
             .inspector(isPresented: inspector.binding(wide: sizeClass != .compact)) {
                 PostInspector(post: post, parsed: parsedPost)
                     .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
@@ -84,6 +95,11 @@ struct PostDetailView: View {
     }
 }
 
+extension IndexedPost {
+    /// The post on tomarra.com.
+    var liveURL: URL { Site.url.appending(path: String(permalink.dropFirst())) }
+}
+
 /// Whether the inspector is open: remembered as a column on Mac and iPad, a fresh sheet each time on iPhone.
 struct InspectorVisibility: DynamicProperty {
     /// Open by default on Mac, where it's a column. On iPad portrait it slides over the post,
@@ -107,7 +123,7 @@ struct InspectorToggle: View {
         Toggle(isOn: $isPresented) {
             Label("Inspector", systemImage: "sidebar.trailing")
         }
-        .keyboardShortcut("i", modifiers: [.command, .option])
+        .help("Show or hide the inspector (⌥⌘I)")
     }
 }
 

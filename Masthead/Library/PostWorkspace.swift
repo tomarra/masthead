@@ -2,8 +2,15 @@ import PreviewKit
 import SiteKit
 import SwiftUI
 
-/// Markdown beside the preview when there's room, or one at a time with a picker, plus the
-/// preview's toolbar toggles. Shared by published posts and drafts.
+/// Which half of the workspace shows when there's room for only one.
+enum WorkspacePane: String, CaseIterable, Identifiable {
+    case markdown = "Markdown"
+    case preview = "Preview"
+    var id: Self { self }
+}
+
+/// Markdown beside the preview when there's room, or one at a time with a picker. Shared by published
+/// posts and drafts; their toolbars add `PreviewToggles`.
 struct PostWorkspace<Editor: View>: View {
     let styles: SiteStyles
     /// The file's text, for the preview.
@@ -14,15 +21,8 @@ struct PostWorkspace<Editor: View>: View {
     var localImages: [String: URL] = [:]
     @ViewBuilder let editor: () -> Editor
 
-    enum Pane: String, CaseIterable, Identifiable {
-        case markdown = "Markdown"
-        case preview = "Preview"
-        var id: Self { self }
-    }
-
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var colorScheme
-    @State private var pane: Pane = .markdown
+    @State private var pane: WorkspacePane = .markdown
     @State private var width: CGFloat = 0
     /// The preview's page, rendered off the main thread and trailing typing by a moment, so neither
     /// keystrokes nor resizing (the inspector opening) re-render the markdown.
@@ -48,7 +48,7 @@ struct PostWorkspace<Editor: View>: View {
             } else {
                 VStack(spacing: 0) {
                     Picker("View", selection: $pane) {
-                        ForEach(Pane.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(WorkspacePane.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
@@ -64,21 +64,8 @@ struct PostWorkspace<Editor: View>: View {
         .task(id: previewInput) {
             await render(previewInput)
         }
-        .toolbar {
-            ToolbarItemGroup {
-                if sizeClass != .compact {
-                    Toggle(isOn: $showsPreviewBeside) {
-                        Label("Preview", systemImage: "rectangle.split.2x1")
-                    }
-                    .keyboardShortcut("p", modifiers: [.command, .option])
-                    .help("Show the preview beside the markdown when there's room (⌘⌥P)")
-                }
-                Toggle(isOn: $phoneWidth) {
-                    Label("Phone Width", systemImage: "iphone")
-                }
-                .help("Preview at iPhone width")
-            }
-        }
+        // View › Show picks the pane from the menu bar while only one fits.
+        .focusedSceneValue(\.workspacePane, showsSideBySide ? nil : $pane)
         #if DEBUG
         .onAppear { if DemoMode.startsOnPreview { pane = .preview } }
         #endif
@@ -111,6 +98,31 @@ struct PostWorkspace<Editor: View>: View {
             }
         } else {
             Color.clear.background(.background.secondary)
+        }
+    }
+}
+
+/// The preview's toggles, for the toolbar of whatever shows a `PostWorkspace`. View › Preview Beside
+/// Markdown (⌥⌘P) and View › Preview at Phone Width do the same from the menu bar.
+struct PreviewToggles: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
+    @AppStorage("previewPhoneWidth") private var phoneWidth = false
+
+    var body: some View {
+        ControlGroup {
+            if sizeClass != .compact {
+                Toggle(isOn: $showsPreviewBeside) {
+                    Label("Preview Beside", systemImage: "rectangle.split.2x1")
+                }
+                .help("Show the preview beside the markdown when there's room (⌥⌘P)")
+            }
+            Toggle(isOn: $phoneWidth) {
+                Label("Phone Width", systemImage: "iphone")
+            }
+            .help("Preview at iPhone width")
+        } label: {
+            Label("Preview", systemImage: "eye")
         }
     }
 }

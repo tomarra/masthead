@@ -1,0 +1,77 @@
+import CaptureKit
+import Foundation
+import GitHubKit
+import Observation
+import SiteKit
+import SyncEngine
+
+/// What every window shares: the session, and once signed in, one library, one set of drafts and one
+/// site. Each window used to make its own, so a second window ran a second sync of the same drafts.
+@MainActor
+@Observable
+final class AppModel {
+    let session: Session
+    /// Nil until signed in (or in demo mode).
+    private(set) var workspace: Workspace?
+    /// True when the workspace reads demo posts and needs no sign-in.
+    private(set) var isDemo = false
+    /// A `masthead://` link waiting for the main window, such as one opened before sign-in finished.
+    var link: MastheadLink?
+    /// A draft whose Publish screen a menu or context menu asked for; its editor opens it and clears this.
+    var publishRequest: Draft.ID?
+
+    private let makeWorkspace: @MainActor (GitHubClient) -> Workspace
+
+    init(session: Session, makeWorkspace: @escaping @MainActor (GitHubClient) -> Workspace = Workspace.live) {
+        self.session = session
+        self.makeWorkspace = makeWorkspace
+        #if DEBUG
+        if let library = DemoMode.library() {
+            workspace = Workspace(library: library, drafts: DemoMode.drafts(), site: DemoMode.site(),
+                                  linkHealth: DemoMode.linkHealth())
+            isDemo = true
+        }
+        #endif
+    }
+
+    /// Makes the workspace for the signed-in token, once per sign-in.
+    func startWorkspace() {
+        guard workspace == nil, let client = session.client() else { return }
+        workspace = makeWorkspace(client)
+    }
+
+    /// Drops the workspace after signing out, so a new token never talks through the old client.
+    func endWorkspace() {
+        guard !isDemo else { return }
+        workspace = nil
+    }
+
+    /// Starts a draft from a menu and shows it in Drafts.
+    func newDraft(_ layout: PostLayout) {
+        guard let workspace else { return }
+        workspace.drafts.create(layout)
+        workspace.library.section = .drafts
+    }
+}
+
+/// The signed-in models, made together and dropped together.
+@MainActor
+struct Workspace {
+    let library: Library
+    let drafts: Drafts
+    let site: SiteMaintenance
+    let linkHealth: LinkHealth
+
+    /// Talks to GitHub with the signed-in token, and shares drafts with the extensions.
+    static func live(_ client: GitHubClient) -> Workspace {
+        Workspace(library: Library(source: client),
+                  drafts: Drafts(remote: client, captures: .shared(), draftList: .shared()),
+                  site: SiteMaintenance(remote: client),
+                  linkHealth: LinkHealth(remote: client))
+    }
+}
+
+/// Scene identifiers, for `openWindow`.
+enum AppScene {
+    static let main = "main"
+}

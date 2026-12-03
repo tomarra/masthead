@@ -9,10 +9,12 @@ struct DraftEditorView: View {
     let drafts: Drafts
     let id: Draft.ID
 
+    @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
     @State private var inspector = InspectorVisibility()
-    @State private var confirmsDelete = false
+    @State private var pendingDelete: Draft.ID?
+    @State private var images = ImageImport()
     @State private var showsCompare = false
     @State private var editorProxy = MarkdownEditorProxy()
     @State private var showsPublish = false
@@ -47,11 +49,20 @@ struct DraftEditorView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar { toolbar(draft) }
+        .toolbar(id: "draft") { toolbar(draft) }
+        .focusedSceneValue(\.draftActions, actions(draft))
+        .focusedSceneValue(\.inspectorVisibility, inspector.binding(wide: sizeClass != .compact))
+        // Publish… from a context menu or another window.
+        .onChange(of: model.publishRequest, initial: true) { _, request in
+            guard request == id else { return }
+            model.publishRequest = nil
+            if canPublish(draft) { showsPublish = true }
+        }
         .inspector(isPresented: inspector.binding(wide: sizeClass != .compact)) {
             DraftInspector(drafts: drafts, draft: draft, knownTags: library.index.tagCounts.map(\.tag))
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
         }
+        .imageImport(images, drafts: drafts, id: id, editor: editorProxy)
         .sheet(isPresented: $showsCompare) {
             ConflictView(drafts: drafts, id: id)
         }
@@ -75,15 +86,7 @@ struct DraftEditorView: View {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
-        .confirmationDialog("Delete this draft?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Delete Draft", role: .destructive) { Task { await drafts.delete(id) } }
-        } message: {
-            if let pr = draft.remote?.pullRequest {
-                Text("This closes draft PR #\(pr.number) and deletes its branch.")
-            } else {
-                Text("It hasn't synced, so it exists only on this device.")
-            }
-        }
+        .deleteDraftConfirmation(drafts: drafts, pending: $pendingDelete)
         // Leaving the editor is one of the moments a draft syncs.
         .onDisappear { Task { await drafts.sync(id) } }
     }
@@ -101,31 +104,101 @@ struct DraftEditorView: View {
         .background(.bar)
     }
 
-    @ToolbarContentBuilder
-    private func toolbar(_ draft: Draft) -> some ToolbarContent {
-        ToolbarItemGroup {
-            if !draft.isMerged {
-                AddImageMenu(drafts: drafts, id: id, editor: editorProxy)
+    private func canPublish(_ draft: Draft) -> Bool {
+        drafts.canSync && draft.remote?.pullRequest != nil
+    }
+
+    private func canSync(_ draft: Draft) -> Bool {
+        drafts.canSync && !draft.isMerged && draft.syncBlocker == nil && draft.conflict == nil && !drafts.syncing.contains(id)
+    }
+
+    private func actions(_ draft: Draft) -> DraftActions {
+        DraftActions(
+            sync: canSync(draft) ? { Task { await drafts.sync(id) } } : nil,
+            publish: canPublish(draft) ? { showsPublish = true } : nil,
+            openPullRequest: draft.remote?.pullRequest.map { pr in { openURL(pr.url) } },
+            addImage: draft.isMerged || images.isProcessing ? nil : { images.importsFile = true },
+            delete: { pendingDelete = id })
+    }
+
+    /// Customizable on the Mac (View › Customize Toolbar…). Open Pull Request and Delete start hidden
+    /// there, since File has both; iPhone and iPad have no menu bar, so they show.
+    private func toolbar(_ draft: Draft) -> some CustomizableToolbarContent {
+        Group {
+            ToolbarItem(id: "addImage") {
+                AddImageMenu(images: images)
+                    .disabled(draft.isMerged)
             }
-            if drafts.canSync, draft.remote?.pullRequest != nil {
-                Button(draft.publishing == nil ? "Publish…" : "Publish Status", systemImage: "paperplane") { showsPublish = true }
-                    .keyboardShortcut("p", modifiers: [.command, .shift])
-                    .help("Mark the PR ready, watch the checks, merge and deploy (⇧⌘P)")
-            }
-            if drafts.canSync, !draft.isMerged {
+            ToolbarItem(id: "sync") {
                 Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
                     Task { await drafts.sync(id) }
                 }
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(draft.syncBlocker != nil || draft.conflict != nil || drafts.syncing.contains(id))
+                .disabled(!canSync(draft))
                 .help("Commit to the draft's branch now (⌘S)")
             }
-            if let pr = draft.remote?.pullRequest {
-                Button("Open Pull Request", systemImage: "arrow.up.forward.square") { openURL(pr.url) }
-                    .help("Open draft PR #\(pr.number) on GitHub")
+            ToolbarItem(id: "openPullRequest", showsByDefault: Self.showsSecondaryItems) {
+                Button("Open Pull Request", systemImage: "arrow.up.forward.square") {
+                    if let pr = draft.remote?.pullRequest { openURL(pr.url) }
+                }
+                .disabled(draft.remote?.pullRequest == nil)
+                .help(draft.remote?.pullRequest.map { "Open draft PR #\($0.number) on GitHub" } ?? "Opens once the draft has synced")
             }
-            Button("Delete Draft", systemImage: "trash", role: .destructive) { confirmsDelete = true }
-            InspectorToggle(isPresented: inspector.binding(wide: sizeClass != .compact))
+            ToolbarItem(id: "delete", showsByDefault: Self.showsSecondaryItems) {
+                Button("Delete Draft", systemImage: "trash", role: .destructive) { pendingDelete = id }
+                    .help("Delete this draft and close its draft PR")
+            }
+            ToolbarItem(id: "preview") {
+                PreviewToggles()
+            }
+            ToolbarItem(id: "inspector") {
+                InspectorToggle(isPresented: inspector.binding(wide: sizeClass != .compact))
+            }
+            ToolbarItem(id: "publish", placement: .primaryAction) {
+                publishButton(draft)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func publishButton(_ draft: Draft) -> some View {
+        let title = draft.publishing == nil ? "Publish…" : "Publish Status"
+        #if os(macOS)
+        // The one prominent action, as text, the way Mail's Send or Pages' Share stand out.
+        Button(title) { showsPublish = true }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canPublish(draft))
+            .help("Mark the PR ready, watch the checks, merge and deploy (⇧⌘P)")
+        #else
+        Button(title, systemImage: "paperplane") { showsPublish = true }
+            .disabled(!canPublish(draft))
+        #endif
+    }
+
+    #if os(macOS)
+    private static let showsSecondaryItems = false
+    #else
+    private static let showsSecondaryItems = true
+    #endif
+}
+
+extension View {
+    /// Asks before deleting the draft in `pending`, saying what else goes with it.
+    func deleteDraftConfirmation(drafts: Drafts, pending: Binding<Draft.ID?>) -> some View {
+        let draft = pending.wrappedValue.flatMap(drafts.draft)
+        return confirmationDialog(
+            draft.map { "Delete “\($0.displayTitle ?? "Untitled")”?" } ?? "Delete this draft?",
+            isPresented: Binding(get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }),
+            titleVisibility: .visible,
+            presenting: pending.wrappedValue
+        ) { id in
+            Button("Delete Draft", role: .destructive) { Task { await drafts.delete(id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { id in
+            if let pr = drafts.draft(id)?.remote?.pullRequest {
+                Text("This closes draft PR #\(pr.number) and deletes its branch.")
+            } else {
+                Text("It hasn't synced, so it exists only on this device.")
+            }
         }
     }
 }
