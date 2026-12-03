@@ -16,3 +16,8 @@ brew install --quiet xcodegen
 
 xcodegen --version
 xcodegen generate --spec project.yml
+
+# Xcode Cloud won't resolve packages on its own; it needs the pinned versions in
+# the project. They're kept at the repository root because the project isn't committed.
+mkdir -p Masthead.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+cp Package.resolved Masthead.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved

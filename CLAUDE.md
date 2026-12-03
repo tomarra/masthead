@@ -46,6 +46,8 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 - `scripts/test.sh [both|macos|ios|all]`: package and app tests on macOS and the iOS simulator;
   `all` adds the Release builds and upload checks, which is what CI runs.
 - CI, releases (Version Bump → tag → Xcode Cloud → TestFlight) and first-time setup: `docs/ci-and-releases.md`.
+- `scripts/update-package-resolved.sh`: re-pin package versions in the root `Package.resolved` after changing a
+  dependency; Xcode Cloud builds only the pinned versions.
 - `scripts/update-site-fixtures.sh`: refresh `Packages/SiteKit/Tests/Fixtures` from the live site repo.
 - libwebp is vendored in `Packages/MediaKit/Sources/CWebP` (see `VENDORED.md`); don't edit it.
 - GitHubKit tests replay `Tests/GitHubKitTests/Recordings`; never hit the live API in tests.

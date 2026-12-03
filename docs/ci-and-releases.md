@@ -60,6 +60,8 @@ git pull && xcodegen generate
 
 A fresh clone has no `.xcodeproj`. `ci_scripts/ci_post_clone.sh` runs after the clone and before the build, and runs `xcodegen` to produce the project and the shared `Masthead` scheme. It must stay executable (`100755`) and beside the project, or Xcode Cloud doesn't run it.
 
+Xcode Cloud doesn't resolve Swift packages itself: it builds exactly the versions in the project's `Package.resolved`, and fails if there isn't one. Because the project isn't committed, the pins live in `Package.resolved` at the repository root. The post-clone script copies them into the project, and so does `scripts/test.sh`, which builds the app with `-disableAutomaticPackageResolution` so stale pins fail in PR checks rather than in a release. After adding or updating a dependency, run `scripts/update-package-resolved.sh` and commit the result.
+
 The workflow itself lives in App Store Connect, not this repository:
 
 | Setting | Value |
