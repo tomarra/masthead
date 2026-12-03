@@ -33,7 +33,13 @@ struct DraftInspector: View {
                 }
 
                 DatePicker("Date", selection: date, displayedComponents: .date)
+                    .disabled(draft.isEdit)
 
+                if draft.isEdit {
+                    LabeledContent("URL", value: draft.path.permalink)
+                        .font(.callout)
+                        .help("A published post keeps its date and slug, so its link never breaks")
+                } else {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("URL slug", text: slug, prompt: Text(Slug.make(from: draft.title ?? "")))
                         .autocorrectionDisabled()
@@ -53,6 +59,7 @@ struct DraftInspector: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .truncationMode(.middle)
+                }
                 }
             }
 

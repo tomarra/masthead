@@ -12,6 +12,11 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
     private var nextNumber = 101
     private var counter = 0
     public private(set) var calls: [String] = []
+    private var checks: [String: [CheckRun]] = [:]  // head sha → runs
+    private var notes: [Int: [CheckAnnotation]] = [:]  // check run id → annotations
+    private var deploys: [String: [WorkflowRun]] = [:]  // merge sha → runs
+    private var autoMerge: Set<Int> = []
+    private var mergeCommits: [Int: String] = [:]
     /// Thrown by the next call whose name starts with the key, then cleared.
     public var failures: [String: any Error] = [:]
 
@@ -41,10 +46,28 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
     }
 
     public func setState(_ number: Int, _ state: PullRequest.State) {
+        lock.withLock { update(number) { $0.state = state } }
+    }
+
+    /// CI reports these check runs for a commit (the PR's head).
+    public func setChecks(_ runs: [CheckRun], on sha: String, annotations: [Int: [CheckAnnotation]] = [:]) {
         lock.withLock {
-            let pr = prs[number]!
-            prs[number] = PullRequest(number: pr.number, nodeID: pr.nodeID, htmlURL: pr.htmlURL, title: pr.title, state: state,
-                                      isDraft: pr.isDraft, headRef: pr.headRef, headSHA: pr.headSHA, baseRef: pr.baseRef)
+            checks[sha] = runs
+            notes.merge(annotations) { _, new in new }
+        }
+    }
+
+    /// The deploy workflow reports these runs for a merge commit.
+    public func setDeploys(_ runs: [WorkflowRun], for sha: String) {
+        lock.withLock { deploys[sha] = runs }
+    }
+
+    /// GitHub's auto-merge firing: merges an open PR that has auto-merge on.
+    @discardableResult
+    public func fireAutoMerge(_ number: Int) -> String? {
+        lock.withLock {
+            guard autoMerge.contains(number), let pr = prs[number], pr.state == .open else { return nil }
+            return merge(pr)
         }
     }
 
@@ -107,9 +130,7 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
     public func updatePullRequest(number: Int, title: String) async throws -> PullRequest {
         try record("updatePullRequest \(number) \(title)")
         return lock.withLock {
-            let pr = prs[number]!
-            prs[number] = PullRequest(number: number, nodeID: pr.nodeID, htmlURL: pr.htmlURL, title: title, state: pr.state,
-                                      isDraft: pr.isDraft, headRef: pr.headRef, headSHA: pr.headSHA, baseRef: pr.baseRef)
+            update(number) { $0.title = title }
             return refreshed(prs[number]!)
         }
     }
@@ -154,7 +175,83 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         }
     }
 
+    public func checkRuns(ref: String) async throws -> [CheckRun] {
+        try record("checkRuns \(ref)")
+        return lock.withLock { checks[ref] ?? [] }
+    }
+
+    public func annotations(checkRunID: Int) async throws -> [CheckAnnotation] {
+        try record("annotations \(checkRunID)")
+        return lock.withLock { notes[checkRunID] ?? [] }
+    }
+
+    public func markReadyForReview(pullRequestID: String) async throws {
+        try record("markReadyForReview \(pullRequestID)")
+        lock.withLock {
+            guard let number = prs.values.first(where: { $0.nodeID == pullRequestID })?.number else { return }
+            update(number) { $0.isDraft = false }
+        }
+    }
+
+    public func enableAutoMerge(pullRequestID: String, commitHeadline: String) async throws {
+        try record("enableAutoMerge \(pullRequestID) \(commitHeadline)")
+        try lock.withLock {
+            guard let pr = prs.values.first(where: { $0.nodeID == pullRequestID }) else { throw GitHubError.notFound }
+            // GitHub refuses auto-merge when the PR could merge now: every check on its head passed.
+            let runs = checks[refreshed(pr).headSHA] ?? []
+            if !runs.isEmpty, runs.allSatisfy({ $0.outcome == .success || $0.outcome == .neutral }) {
+                throw GitHubError.pullRequestIsClean
+            }
+            autoMerge.insert(pr.number)
+        }
+    }
+
+    public func disableAutoMerge(pullRequestID: String) async throws {
+        try record("disableAutoMerge \(pullRequestID)")
+        lock.withLock {
+            if let number = prs.values.first(where: { $0.nodeID == pullRequestID })?.number { autoMerge.remove(number) }
+        }
+    }
+
+    public func mergePullRequest(number: Int, commitTitle: String, sha: String) async throws -> String {
+        try record("mergePullRequest \(number) \(commitTitle)")
+        return try lock.withLock {
+            guard let pr = prs[number], pr.state == .open else { throw GitHubError.http(status: 405, message: "Pull Request is not mergeable") }
+            guard refreshed(pr).headSHA == sha else { throw GitHubError.http(status: 409, message: "Head branch was modified.") }
+            return merge(pr)
+        }
+    }
+
+    public func workflowRuns(workflowFile: String, headSHA: String) async throws -> [WorkflowRun] {
+        try record("workflowRuns \(workflowFile) \(headSHA)")
+        return lock.withLock { deploys[headSHA] ?? [] }
+    }
+
     // MARK: Private (call with the lock held)
+
+    /// Squash-merges: main takes the branch's tree, and the branch is deleted.
+    private func merge(_ pr: PullRequest) -> String {
+        let head = branches[pr.headRef] ?? pr.headSHA
+        let tree = trees[head] ?? [:]
+        let oid = store(tree, on: "main")
+        branches.removeValue(forKey: pr.headRef)
+        mergeCommits[pr.number] = oid
+        autoMerge.remove(pr.number)
+        update(pr.number) { $0.state = .merged; $0.headSHA = head }
+        return oid
+    }
+
+    private struct MutablePR {
+        var title: String, state: PullRequest.State, isDraft: Bool, headSHA: String
+    }
+
+    private func update(_ number: Int, _ change: (inout MutablePR) -> Void) {
+        guard let pr = prs[number] else { return }
+        var m = MutablePR(title: pr.title, state: pr.state, isDraft: pr.isDraft, headSHA: pr.headSHA)
+        change(&m)
+        prs[number] = PullRequest(number: pr.number, nodeID: pr.nodeID, htmlURL: pr.htmlURL, title: m.title, state: m.state,
+                                  isDraft: m.isDraft, headRef: pr.headRef, headSHA: m.headSHA, baseRef: pr.baseRef)
+    }
 
     private func store(_ tree: [String: String], on branch: String) -> String {
         counter += 1
@@ -173,11 +270,13 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         return pr
     }
 
-    /// The PR with its branch's current head, as GitHub reports it.
+    /// The PR with its branch's current head, auto-merge and merge commit, as GitHub reports it.
     private func refreshed(_ pr: PullRequest) -> PullRequest {
-        let head = lock.withLock { branches[pr.headRef] }
-        return PullRequest(number: pr.number, nodeID: pr.nodeID, htmlURL: pr.htmlURL, title: pr.title, state: pr.state,
-                           isDraft: pr.isDraft, headRef: pr.headRef, headSHA: head ?? pr.headSHA, baseRef: pr.baseRef)
+        lock.withLock {
+            PullRequest(number: pr.number, nodeID: pr.nodeID, htmlURL: pr.htmlURL, title: pr.title, state: pr.state,
+                        isDraft: pr.isDraft, headRef: pr.headRef, headSHA: branches[pr.headRef] ?? pr.headSHA, baseRef: pr.baseRef,
+                        mergeCommitSHA: pr.state == .merged ? mergeCommits[pr.number] : nil, autoMergeEnabled: autoMerge.contains(pr.number))
+        }
     }
 }
 #endif

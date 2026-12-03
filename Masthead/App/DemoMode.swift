@@ -40,7 +40,7 @@ extension DemoMode {
     @MainActor
     static func drafts() -> Drafts {
         let scratch = URL.temporaryDirectory.appending(path: "masthead-demo-drafts-\(UUID().uuidString)")
-        return Drafts(store: DraftStore(directory: scratch), remote: InMemoryGitHub(), idleDelay: .seconds(5))
+        return Drafts(store: DraftStore(directory: scratch), remote: InMemoryGitHub(), idleDelay: .seconds(5), live: nil)
     }
 }
 

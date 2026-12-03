@@ -13,7 +13,7 @@ struct DraftsTests {
     static func drafts(_ github: InMemoryGitHub = InMemoryGitHub(), directory: URL? = nil,
                        idleDelay: Duration = .seconds(60)) -> (Drafts, InMemoryGitHub, DraftStore) {
         let store = DraftStore(directory: directory ?? URL.temporaryDirectory.appending(path: "drafts-tests-\(UUID().uuidString)"))
-        return (Drafts(store: store, remote: github, idleDelay: idleDelay, saveDelay: .milliseconds(10)), github, store)
+        return (Drafts(store: store, remote: github, idleDelay: idleDelay, saveDelay: .milliseconds(10), live: StubLive()), github, store)
     }
 
     static func titled(_ title: String, in drafts: Drafts, _ id: Draft.ID) {
@@ -173,5 +173,91 @@ struct DraftImagesTests {
         let id = drafts.create(.post)
         await #expect(throws: (any Error).self) { try await drafts.addImage(Data("nope".utf8), suggestedName: nil, to: id) }
         #expect(drafts.draft(id)?.images == [])
+    }
+}
+
+/// Every page answers: no network in tests.
+struct StubLive: LiveCheck {
+    func isLive(_ url: URL) async -> Bool { true }
+}
+
+@MainActor
+@Suite("Publishing from the app")
+struct DraftPublishingTests {
+    static func run(_ id: Int, _ name: String, _ outcome: RunOutcome) -> CheckRun {
+        CheckRun(id: id, name: name, outcome: outcome)
+    }
+
+    @Test("Publish, auto-merge, deploy, live; the published draft stays until dismissed")
+    func publishToLive() async throws {
+        let (drafts, github, store) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Race Day", in: drafts, id)
+        await drafts.sync(id)
+        await drafts.refreshStatus(id)
+        #expect(drafts.statuses[id]?.stage == .drafting)
+
+        await drafts.publish(id, keepDate: false, mergeWhenGreen: true)
+        #expect(drafts.publishProblems[id] == nil)
+        #expect(drafts.draft(id)?.publishing?.mergeWhenGreen == true)
+        #expect(github.pull(101)?.autoMergeEnabled == true)
+
+        let head = try #require(drafts.draft(id)?.remote?.headOid)
+        github.setChecks(Publisher.requiredChecks.enumerated().map { Self.run($0.offset, $0.element, .success) }, on: head)
+        let sha = try #require(github.fireAutoMerge(101))
+        github.setDeploys([WorkflowRun(id: 9, headSHA: sha, outcome: .success, htmlURL: URL(string: "https://github.com/r/9")!)], for: sha)
+        await drafts.refreshStatus(id)
+        #expect(drafts.statuses[id]?.stage == .live)
+        #expect(drafts.draft(id)?.isMerged == true)
+        #expect(store.loadAll().first?.publishing?.mergeCommitSHA == sha)
+
+        // Merged: typing and syncing do nothing, and a refresh keeps the draft for its Live screen.
+        let calls = github.calls.count
+        await drafts.sync(id)
+        #expect(github.calls.count == calls)
+        await drafts.refresh()
+        #expect(drafts.draft(id) != nil)
+
+        drafts.dismissPublished(id)
+        #expect(drafts.draft(id) == nil)
+        #expect(store.loadAll().isEmpty)
+    }
+
+    @Test("A spelling failure lists the word, and Add to Dictionary commits it to the branch")
+    func dictionary() async throws {
+        let cspell = "{\n  \"words\": [\n    \"alpha\"\n  ]\n}\n"
+        let (drafts, github, _) = DraftsTests.drafts(InMemoryGitHub(main: [CSpellDictionary.path: cspell]))
+        let id = drafts.create(.post)
+        DraftsTests.titled("Nittany", in: drafts, id)
+        await drafts.sync(id)
+        let draft = try #require(drafts.draft(id))
+        github.setChecks([CheckRun(id: 5, name: "Validate Spelling", outcome: .failure, annotationCount: 1)], on: draft.remote!.headOid,
+                         annotations: [5: [CheckAnnotation(path: draft.remote!.path!, line: 2, level: "warning", message: "Unknown word (Nittany)")]])
+        await drafts.refreshStatus(id)
+        #expect(drafts.statuses[id]?.spelling.map(\.issue.word) == ["Nittany"])
+
+        await drafts.addToDictionary("Nittany", for: id)
+        #expect(drafts.publishProblems[id] == nil)
+        let branch = try #require(drafts.draft(id)?.remote?.branch)
+        #expect(github.files(on: branch)[CSpellDictionary.path]?.contains("\"nittany\"") == true)
+        #expect(drafts.draft(id)?.remote?.headOid == github.head(branch))
+    }
+
+    @Test("Edit opens a published post as a draft once, and reopens it after")
+    func editPublished() async throws {
+        let path = "_posts/2025-10-22-Chicago-Marathon-Race-Report.md"
+        let text = "---\nlayout: post\ntitle: Chicago\ndate: 2025-10-22\n---\n\nText.\n"
+        let (drafts, github, _) = DraftsTests.drafts(InMemoryGitHub(main: [path: text]))
+        let id = drafts.edit(path: path, text: text)
+        #expect(drafts.selection == id)
+        #expect(drafts.edit(path: path, text: text) == id)
+        #expect(drafts.drafts.count == 1)
+        await drafts.sync(id)
+        #expect(github.calls.isEmpty)
+
+        drafts.setText(text.replacingOccurrences(of: "Text.", with: "Fixed text."), for: id)
+        await drafts.sync(id)
+        #expect(drafts.draft(id)?.remote?.branch == "edit/Chicago-Marathon-Race-Report")
+        #expect(drafts.draft(id)?.remote?.pullRequest?.title == "fix: update Chicago")
     }
 }

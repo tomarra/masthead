@@ -16,6 +16,14 @@ public protocol DraftRemote: Sendable {
     func pullRequest(number: Int) async throws -> PullRequest
     func pullRequestFiles(number: Int) async throws -> [String]
     func blob(ref: String, path: String) async throws -> Blob?
+    // Publishing
+    func checkRuns(ref: String) async throws -> [CheckRun]
+    func annotations(checkRunID: Int) async throws -> [CheckAnnotation]
+    func markReadyForReview(pullRequestID: String) async throws
+    func enableAutoMerge(pullRequestID: String, commitHeadline: String) async throws
+    func disableAutoMerge(pullRequestID: String) async throws
+    func mergePullRequest(number: Int, commitTitle: String, sha: String) async throws -> String
+    func workflowRuns(workflowFile: String, headSHA: String) async throws -> [WorkflowRun]
 }
 
 extension GitHubClient: DraftRemote {}
@@ -61,9 +69,16 @@ public struct DraftSyncer: Sendable {
     public func sync(_ draft: Draft) async -> Draft {
         var draft = draft
         guard draft.conflict == nil, draft.syncBlocker == nil else { return draft }
+        // An edit makes no branch until it changes something.
+        if draft.isEdit, draft.remote == nil, !draft.isDirty { return draft }
         do {
             if draft.remote == nil {
                 draft.remote = try await createBranch(for: draft)
+                if let editing = draft.editing {
+                    // The branch starts as main, which already has the published file.
+                    draft.remote?.path = editing.path
+                    draft.syncedText = editing.text
+                }
             }
             if draft.isDirty {
                 try await commit(&draft)
@@ -85,7 +100,7 @@ public struct DraftSyncer: Sendable {
 
     private func createBranch(for draft: Draft) async throws -> Draft.Remote {
         let head = try await remote.branchHead(base)
-        let name = draft.path.newPostBranch
+        let name = draft.branchName
         for attempt in 1...Self.branchAttempts {
             let branch = attempt == 1 ? name : "\(name)-\(attempt)"
             do {
@@ -133,6 +148,8 @@ public struct DraftSyncer: Sendable {
 
     private func ensurePullRequest(_ draft: inout Draft) async throws {
         guard var state = draft.remote, state.path != nil else { return }
+        // An edit branch with no commit yet has nothing to compare; GitHub would refuse the PR.
+        if state.pullRequest == nil, let editing = draft.editing, draft.syncedText == editing.text { return }
         let title = draft.pullRequestTitle
         if let pr = state.pullRequest {
             guard pr.title != title else { return }
@@ -228,7 +245,7 @@ public struct DraftSyncer: Sendable {
     /// its next sync hits the stale head and shows the compare view. A closed PR removes the draft
     /// unless it has unsynced edits, which become a fresh local draft instead of being lost.
     public func reconcile(_ drafts: [Draft]) async throws -> Reconciliation {
-        let open = try await remote.openPullRequests(base: base).filter { $0.headRef.hasPrefix("post/") }
+        let open = try await remote.openPullRequests(base: base).filter { Self.isDraftBranch($0.headRef) }
         let byBranch = Dictionary(open.map { ($0.headRef, $0) }, uniquingKeysWith: { a, _ in a })
         var result = Reconciliation()
 
@@ -274,6 +291,11 @@ public struct DraftSyncer: Sendable {
                   let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text
             else { continue }
             var draft = Draft(text: text, createdAt: now(), remote: state)
+            if pr.headRef.hasPrefix("edit/") {
+                // The published version is the one on main.
+                let published = try await remote.blob(ref: base, path: files.post)?.text ?? text
+                draft.editing = Draft.Origin(path: files.post, text: published)
+            }
             draft.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? [])
             draft.syncedAt = now()
             result.adopted.append(draft)
@@ -281,9 +303,15 @@ public struct DraftSyncer: Sendable {
         return result
     }
 
+    /// Branches the app makes for posts: new ones and edits.
+    static func isDraftBranch(_ name: String) -> Bool {
+        name.hasPrefix("post/") || name.hasPrefix("edit/")
+    }
+
     /// Closes the draft's PR and deletes its branch, for a draft the user discards.
     public func discard(_ draft: Draft) async throws {
-        guard let state = draft.remote else { return }
+        // A merged draft's PR is done and GitHub deleted its branch.
+        guard let state = draft.remote, draft.publishing?.mergeCommitSHA == nil else { return }
         if let pr = state.pullRequest {
             _ = try await remote.closePullRequest(number: pr.number)
         }

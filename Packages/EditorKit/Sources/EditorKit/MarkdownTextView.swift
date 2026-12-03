@@ -21,7 +21,7 @@ public struct MarkdownTextView: View {
     }
 
     public var body: some View {
-        TextViewRepresentable(text: text, onChange: nil, fontSize: fontSize, proxy: nil)
+        TextViewRepresentable(text: text, onChange: nil, fontSize: fontSize, proxy: nil, flagged: [])
     }
 }
 
@@ -62,6 +62,30 @@ public final class MarkdownEditorProxy {
         #endif
     }
 
+    /// Selects the first whole-word `word` in the body and scrolls to it, for "Fix in editor".
+    @discardableResult
+    public func select(word: String) -> Bool {
+        guard let textView else { return false }
+        #if os(macOS)
+        let text = textView.string as NSString
+        #else
+        let text = (textView.text ?? "") as NSString
+        #endif
+        let ranges = MarkdownStyler.wordRanges(of: word, in: text)
+        let body = Self.bodyStart(in: text)
+        guard let range = ranges.first(where: { $0.location >= body }) ?? ranges.first else { return false }
+        #if os(macOS)
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        #else
+        textView.becomeFirstResponder()
+        textView.selectedRange = range
+        textView.scrollRangeToVisible(range)
+        #endif
+        return true
+    }
+
     /// The text with the block added as a paragraph at the end.
     public static func appendingBlock(_ block: String, to text: String) -> String {
         text + padded(block, before: text, after: "")
@@ -71,10 +95,14 @@ public final class MarkdownEditorProxy {
     static func insertionRange(_ selection: NSRange, in text: NSString) -> NSRange {
         let end = NSRange(location: text.length, length: 0)
         guard NSMaxRange(selection) <= text.length else { return end }
-        guard text.hasPrefix("---\n") else { return selection }
+        return selection.location < bodyStart(in: text) ? end : selection
+    }
+
+    /// Where the body begins: after the closing `---` line, 0 without front matter, the end when unclosed.
+    static func bodyStart(in text: NSString) -> Int {
+        guard text.hasPrefix("---\n") else { return 0 }
         let close = text.range(of: "\n---\n", range: NSRange(location: 3, length: text.length - 3))
-        let bodyStart = close.location == NSNotFound ? text.length : NSMaxRange(close)
-        return selection.location < bodyStart ? end : selection
+        return close.location == NSNotFound ? text.length : NSMaxRange(close)
     }
 
     /// The block with the newlines that put it on its own paragraph between `before` and `after`.
@@ -91,15 +119,39 @@ public struct MarkdownEditor: View {
     @Binding var text: String
     let fontSize: CGFloat
     let proxy: MarkdownEditorProxy?
+    let flaggedWords: Set<String>
 
-    public init(text: Binding<String>, fontSize: CGFloat = 14, proxy: MarkdownEditorProxy? = nil) {
+    /// `flaggedWords` get a red squiggle wherever they appear as whole words: cspell's findings from CI.
+    public init(text: Binding<String>, fontSize: CGFloat = 14, proxy: MarkdownEditorProxy? = nil, flaggedWords: Set<String> = []) {
         _text = text
         self.fontSize = fontSize
         self.proxy = proxy
+        self.flaggedWords = flaggedWords
     }
 
     public var body: some View {
-        TextViewRepresentable(text: text, onChange: { text = $0 }, fontSize: fontSize, proxy: proxy)
+        TextViewRepresentable(text: text, onChange: { text = $0 }, fontSize: fontSize, proxy: proxy, flagged: flaggedWords)
+    }
+}
+
+extension MarkdownStyler {
+    /// Where `word` appears as a whole word (not inside a longer one), case-sensitive like cspell's report.
+    public static func wordRanges(of word: String, in text: NSString) -> [NSRange] {
+        guard !word.isEmpty else { return [] }
+        var ranges: [NSRange] = []
+        var search = NSRange(location: 0, length: text.length)
+        let letters = CharacterSet.alphanumerics
+        while true {
+            let found = text.range(of: word, options: [], range: search)
+            guard found.location != NSNotFound else { break }
+            let before = found.location > 0 ? text.character(at: found.location - 1) : nil
+            let after = NSMaxRange(found) < text.length ? text.character(at: NSMaxRange(found)) : nil
+            let isWord = [before, after].allSatisfy { c in c.map { !(UnicodeScalar($0).map(letters.contains) ?? false) } ?? true }
+            if isWord { ranges.append(found) }
+            let next = NSMaxRange(found)
+            search = NSRange(location: next, length: text.length - next)
+        }
+        return ranges
     }
 }
 
@@ -112,7 +164,7 @@ public enum MarkdownStyler {
     }
 
     /// Restyles text in place, characters untouched. Used on every edit, so the cursor and undo stay put.
-    public static func apply(to text: NSMutableAttributedString, fontSize: CGFloat = 14) {
+    public static func apply(to text: NSMutableAttributedString, fontSize: CGFloat = 14, flagged: Set<String> = []) {
         let length = text.length
         let whole = NSRange(location: 0, length: length)
         text.beginEditing()
@@ -127,6 +179,12 @@ public enum MarkdownStyler {
         for kind in order {
             for token in tokens where token.kind == kind && NSMaxRange(token.range) <= length {
                 text.addAttributes(attributes(for: kind, size: fontSize), range: token.range)
+            }
+        }
+        for word in flagged {
+            for range in wordRanges(of: word, in: text.string as NSString) {
+                text.addAttributes([.underlineStyle: NSUnderlineStyle.thick.rawValue | NSUnderlineStyle.patternDot.rawValue,
+                                    .underlineColor: PlatformColor.systemRed], range: range)
             }
         }
     }
@@ -188,12 +246,13 @@ extension PlatformColor {
 class TextViewCoordinator: NSObject {
     var onChange: ((String) -> Void)?
     var fontSize: CGFloat = 14
+    var flagged: Set<String> = []
 
     /// Puts new text from outside (the inspector, a sync) into the view, keeping the selection where it can.
     func replace(_ storage: NSTextStorage, with text: String, selection: inout NSRange) {
         let length = (text as NSString).length
         storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: text)
-        MarkdownStyler.apply(to: storage, fontSize: fontSize)
+        MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged)
         selection = NSRange(location: min(selection.location, length), length: 0)
     }
 }
@@ -204,6 +263,7 @@ private struct TextViewRepresentable: NSViewRepresentable {
     let onChange: ((String) -> Void)?
     let fontSize: CGFloat
     let proxy: MarkdownEditorProxy?
+    let flagged: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -236,6 +296,10 @@ private struct TextViewRepresentable: NSViewRepresentable {
         context.coordinator.fontSize = fontSize
         guard let textView = scroll.documentView as? NSTextView, let storage = textView.textStorage else { return }
         textView.isEditable = onChange != nil
+        if context.coordinator.flagged != flagged {
+            context.coordinator.flagged = flagged
+            if textView.string == text { MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged) }
+        }
         guard textView.string != text else { return }
         var selection = textView.selectedRange()
         context.coordinator.replace(storage, with: text, selection: &selection)
@@ -248,7 +312,7 @@ private struct TextViewRepresentable: NSViewRepresentable {
             guard let textView = notification.object as? NSTextView, let storage = textView.textStorage else { return }
             // Restyling mid-composition (Japanese input, accents) would break the marked text.
             if !textView.hasMarkedText() {
-                MarkdownStyler.apply(to: storage, fontSize: fontSize)
+                MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged)
                 textView.typingAttributes = MarkdownStyler.baseAttributes(fontSize: fontSize)
             }
             onChange?(textView.string)
@@ -261,6 +325,7 @@ private struct TextViewRepresentable: UIViewRepresentable {
     let onChange: ((String) -> Void)?
     let fontSize: CGFloat
     let proxy: MarkdownEditorProxy?
+    let flagged: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -287,6 +352,14 @@ private struct TextViewRepresentable: UIViewRepresentable {
         context.coordinator.onChange = onChange
         context.coordinator.fontSize = fontSize
         view.isEditable = onChange != nil
+        if context.coordinator.flagged != flagged {
+            context.coordinator.flagged = flagged
+            if view.text == text {
+                let selection = view.selectedRange
+                MarkdownStyler.apply(to: view.textStorage, fontSize: fontSize, flagged: flagged)
+                view.selectedRange = selection
+            }
+        }
         guard view.text != text else { return }
         var selection = view.selectedRange
         context.coordinator.replace(view.textStorage, with: text, selection: &selection)
@@ -298,7 +371,7 @@ private struct TextViewRepresentable: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) {
             if view.markedTextRange == nil {
                 let selection = view.selectedRange
-                MarkdownStyler.apply(to: view.textStorage, fontSize: fontSize)
+                MarkdownStyler.apply(to: view.textStorage, fontSize: fontSize, flagged: flagged)
                 view.selectedRange = selection
                 view.typingAttributes = MarkdownStyler.baseAttributes(fontSize: fontSize)
             }

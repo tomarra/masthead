@@ -29,6 +29,35 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public var images: [String]
     /// The `images/posts/` filenames on the branch at `remote.headOid`.
     public var syncedImages: [String]
+    /// Set for an edit to a published post: its file and text on `main` when editing began.
+    public var editing: Origin?
+    /// Set once Publish was tapped.
+    public var publishing: Publishing?
+
+    /// A published post being edited. Its path, and so its permalink, never changes.
+    public struct Origin: Codable, Hashable, Sendable {
+        public var path: String
+        public var text: String
+
+        public init(path: String, text: String) {
+            self.path = path
+            self.text = text
+        }
+    }
+
+    public struct Publishing: Codable, Hashable, Sendable {
+        public var requestedAt: Date
+        /// GitHub auto-merge squash-merges once the required checks pass.
+        public var mergeWhenGreen: Bool
+        /// Set once the PR merged.
+        public var mergeCommitSHA: String?
+
+        public init(requestedAt: Date, mergeWhenGreen: Bool, mergeCommitSHA: String? = nil) {
+            self.requestedAt = requestedAt
+            self.mergeWhenGreen = mergeWhenGreen
+            self.mergeCommitSHA = mergeCommitSHA
+        }
+    }
 
     public struct Remote: Codable, Hashable, Sendable {
         public var branch: String
@@ -93,6 +122,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, text, customSlug, createdAt, updatedAt, remote, syncedText, syncedAt, conflict, syncError, images, syncedImages
+        case editing, publishing
     }
 
     /// Drafts saved before images existed have no image keys.
@@ -110,7 +140,18 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         syncError = try c.decodeIfPresent(String.self, forKey: .syncError)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
         syncedImages = try c.decodeIfPresent([String].self, forKey: .syncedImages) ?? []
+        editing = try c.decodeIfPresent(Origin.self, forKey: .editing)
+        publishing = try c.decodeIfPresent(Publishing.self, forKey: .publishing)
     }
+
+    /// A draft that edits a published post, starting from its text on `main`.
+    public static func editing(path: String, text: String, now: Date = .now) -> Draft {
+        var draft = Draft(text: text, createdAt: now)
+        draft.editing = Origin(path: path, text: text)
+        return draft
+    }
+
+    public var isEdit: Bool { editing != nil }
 
     /// A blank post or link post in the site's house style, dated today.
     public static func new(layout: PostLayout, now: Date = .now) -> Draft {
@@ -137,8 +178,10 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         title != nil || !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The slug the file will use: typed by hand, or from the title, or from the first words.
+    /// The slug the file will use: the published one for an edit, else typed by hand, or from the
+    /// title, or from the first words.
     public var slug: String {
+        if let editing, let path = PostPath(path: editing.path) { return path.slug }
         if let customSlug, !customSlug.isEmpty { return customSlug }
         if let title { return Slug.make(from: title) }
         return Slug.make(fromNoteText: body)
@@ -146,7 +189,21 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
 
     public var date: PostDate { post?.date ?? PostDate.today(now: createdAt) }
 
-    public var path: PostPath { PostPath(date: date, slug: slug) }
+    /// Where the file goes. An edit keeps the published file's date and slug, so its URL holds.
+    public var path: PostPath {
+        if let editing, let path = PostPath(path: editing.path) { return path }
+        return PostPath(date: date, slug: slug)
+    }
+
+    /// The branch a first sync creates: `post/<date>-<slug>`, or `edit/<slug>` for an edit.
+    public var branchName: String {
+        changeKind.branchName
+    }
+
+    var changeKind: ChangeKind {
+        let title = title ?? slug.replacingOccurrences(of: "-", with: " ")
+        return isEdit ? .editPost(slug: slug, title: title) : .newPost(path, title: title)
+    }
 
     /// What the next sync needs before it can commit. Nil means it's ready.
     public var syncBlocker: String? {
@@ -170,8 +227,10 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         return syncedImages.filter { images.contains($0) && !wanted.contains($0) }
     }
 
-    /// Typed since the last sync, renamed, or an image added or removed.
+    /// Typed since the last sync, renamed, or an image added or removed. An edit with no branch yet
+    /// is dirty only once it differs from the published text.
     public var isDirty: Bool {
+        if remote == nil, let editing { return text != editing.text || !imagesToCommit.isEmpty }
         guard let remote, let path = remote.path else { return true }
         let synced = Set(syncedImages)
         return text != syncedText || path != self.path.repoPath
@@ -185,7 +244,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
 
     /// The PR title the site's semantic check accepts.
     public var pullRequestTitle: String {
-        ChangeKind.newPost(path, title: title ?? slug.replacingOccurrences(of: "-", with: " ")).pullRequestTitle
+        changeKind.pullRequestTitle
     }
 
     /// Takes a sync's bookkeeping without its copy of the text, so edits made while it ran survive.
@@ -197,6 +256,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         merged.conflict = result.conflict
         merged.syncError = result.syncError
         merged.syncedImages = result.syncedImages
+        merged.publishing = result.publishing
         // An image added while the sync ran is in `self.images`, so keep this side's list.
         return merged
     }

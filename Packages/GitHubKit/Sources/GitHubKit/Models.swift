@@ -28,6 +28,8 @@ public enum GitHubError: Error, Equatable, Sendable {
     case branchExists
     /// `POST /pulls` for a branch that already has an open pull request.
     case pullRequestExists
+    /// Auto-merge can't be turned on because the pull request can merge right now.
+    case pullRequestIsClean
     case http(status: Int, message: String)
     case graphQL(messages: [String])
     case unexpectedResponse(String)
@@ -112,9 +114,13 @@ public struct PullRequest: Hashable, Sendable {
     public let headRef: String
     public let headSHA: String
     public let baseRef: String
+    /// The squash commit on `main`, once merged.
+    public let mergeCommitSHA: String?
+    /// GitHub will merge it once the required checks pass.
+    public let autoMergeEnabled: Bool
 
     public init(number: Int, nodeID: String, htmlURL: URL, title: String, state: State = .open, isDraft: Bool,
-                headRef: String, headSHA: String, baseRef: String) {
+                headRef: String, headSHA: String, baseRef: String, mergeCommitSHA: String? = nil, autoMergeEnabled: Bool = false) {
         self.number = number
         self.nodeID = nodeID
         self.htmlURL = htmlURL
@@ -124,6 +130,84 @@ public struct PullRequest: Hashable, Sendable {
         self.headRef = headRef
         self.headSHA = headSHA
         self.baseRef = baseRef
+        self.mergeCommitSHA = mergeCommitSHA
+        self.autoMergeEnabled = autoMergeEnabled
+    }
+}
+
+/// How a check or workflow run turned out, folded from GitHub's status and conclusion.
+public enum RunOutcome: String, Hashable, Sendable, Codable {
+    case pending, success, failure, neutral
+
+    init(status: String, conclusion: String?) {
+        guard status == "completed" else {
+            self = .pending
+            return
+        }
+        switch conclusion {
+        case "success": self = .success
+        case "neutral", "skipped": self = .neutral
+        default: self = .failure  // failure, cancelled, timed_out, action_required, stale
+        }
+    }
+}
+
+/// One check run on a commit, such as "Validate Spelling".
+public struct CheckRun: Hashable, Sendable, Identifiable {
+    public let id: Int
+    public let name: String
+    public let outcome: RunOutcome
+    public let startedAt: Date?
+    public let completedAt: Date?
+    public let htmlURL: URL?
+    public let annotationCount: Int
+
+    public init(id: Int, name: String, outcome: RunOutcome, startedAt: Date? = nil, completedAt: Date? = nil,
+                htmlURL: URL? = nil, annotationCount: Int = 0) {
+        self.id = id
+        self.name = name
+        self.outcome = outcome
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+        self.htmlURL = htmlURL
+        self.annotationCount = annotationCount
+    }
+}
+
+/// A line-level message on a check run: cspell's unknown words, or a build error.
+public struct CheckAnnotation: Hashable, Sendable {
+    public let path: String
+    public let line: Int
+    public let column: Int?
+    /// `notice`, `warning` or `failure`.
+    public let level: String
+    public let message: String
+
+    public init(path: String, line: Int, column: Int? = nil, level: String, message: String) {
+        self.path = path
+        self.line = line
+        self.column = column
+        self.level = level
+        self.message = message
+    }
+}
+
+/// One run of a workflow, such as "Deploy Jekyll site to Pages".
+public struct WorkflowRun: Hashable, Sendable, Identifiable {
+    public let id: Int
+    public let headSHA: String
+    public let outcome: RunOutcome
+    public let htmlURL: URL
+    public let startedAt: Date?
+    public let updatedAt: Date?
+
+    public init(id: Int, headSHA: String, outcome: RunOutcome, htmlURL: URL, startedAt: Date? = nil, updatedAt: Date? = nil) {
+        self.id = id
+        self.headSHA = headSHA
+        self.outcome = outcome
+        self.htmlURL = htmlURL
+        self.startedAt = startedAt
+        self.updatedAt = updatedAt
     }
 }
 

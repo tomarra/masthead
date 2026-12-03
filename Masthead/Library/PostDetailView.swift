@@ -4,10 +4,11 @@ import SiteKit
 import SwiftUI
 import SyncEngine
 
-/// One published post: its markdown (read-only; edits to published posts come in M3) beside the
-/// preview, with the inspector.
+/// One published post: its markdown beside the preview, with the inspector. Edit opens it as a draft
+/// on an `edit/` branch.
 struct PostDetailView: View {
     let library: Library
+    let drafts: Drafts
     let post: IndexedPost
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -25,6 +26,11 @@ struct PostDetailView: View {
             #endif
             .toolbar {
                 ToolbarItemGroup {
+                    if drafts.canSync {
+                        Button("Edit", systemImage: "square.and.pencil") { edit() }
+                            .disabled(text == nil)
+                            .help("Fix a typo or update this post; it opens as a draft with its own PR")
+                    }
                     Button("Open on tomarra.com", systemImage: "safari") {
                         openURL(Site.url.appending(path: String(post.permalink.dropFirst())))
                     }
@@ -59,6 +65,13 @@ struct PostDetailView: View {
 
     private var parsedPost: Post? {
         text.flatMap { try? Post(parsing: $0) }
+    }
+
+    /// Opens the post as an edit draft (or the one already open) in Drafts.
+    private func edit() {
+        guard let text else { return }
+        drafts.edit(path: post.path, text: text)
+        library.section = .drafts
     }
 
     private func load() async {

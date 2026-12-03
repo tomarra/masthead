@@ -24,12 +24,18 @@ final class Drafts {
     private(set) var problem: String?
     /// Why a delete failed, for an alert.
     var deleteProblem: String?
+    /// The last checks, merge and deploy state read for each draft with a PR.
+    private(set) var statuses: [Draft.ID: PublishStatus] = [:]
+    /// Why the last status read or publishing action failed, for the Publish screen.
+    private(set) var publishProblems: [Draft.ID: String] = [:]
+    private(set) var publishing: Set<Draft.ID> = []
 
     /// False in demo mode: drafts stay on the device.
     var canSync: Bool { syncer != nil }
 
     private let store: DraftStore
     private let syncer: DraftSyncer?
+    private let publisher: Publisher?
     private let idleDelay: Duration
     private let saveDelay: Duration
     private let now: @Sendable () -> Date
@@ -44,10 +50,12 @@ final class Drafts {
         remote: (any DraftRemote)?,
         idleDelay: Duration = .seconds(60),
         saveDelay: Duration = .milliseconds(500),
+        live: (any LiveCheck)? = URLSessionLiveCheck(),
         now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
         syncer = remote.map { DraftSyncer(remote: $0, images: store, now: now) }
+        publisher = remote.map { Publisher(remote: $0, images: store, live: live, now: now) }
         self.idleDelay = idleDelay
         self.saveDelay = saveDelay
         self.now = now
@@ -165,7 +173,7 @@ final class Drafts {
 
     /// Commits the draft if it has anything new, and makes sure its draft PR exists.
     func sync(_ id: Draft.ID) async {
-        guard let syncer, let snapshot = draft(id) else { return }
+        guard let syncer, let snapshot = draft(id), !snapshot.isMerged else { return }
         idleTasks[id]?.cancel()
         idleTasks[id] = nil
         guard !syncing.contains(id) else {
@@ -197,7 +205,7 @@ final class Drafts {
     }
 
     private func needsSync(_ draft: Draft) -> Bool {
-        draft.conflict == nil && draft.syncBlocker == nil
+        !draft.isMerged && draft.conflict == nil && draft.syncBlocker == nil
             && (draft.isDirty || draft.remote?.pullRequest == nil || draft.syncError != nil)
     }
 
@@ -210,9 +218,11 @@ final class Drafts {
         let before = drafts
         do {
             let result = try await syncer.reconcile(before)
-            for (id, _) in result.removed {
+            for (id, removal) in result.removed {
                 // Only if nothing was typed since the refresh started.
                 guard let current = draft(id), current.text == before.first(where: { $0.id == id })?.text else { continue }
+                // A post published from here stays until its deploy is seen and it's dismissed.
+                if removal == .merged, current.publishing != nil { continue }
                 remove(id)
             }
             for updated in result.updated {
@@ -245,13 +255,110 @@ final class Drafts {
         replace(DraftSyncer.useTheirs(draft, now: now()))
     }
 
+    // MARK: Editing published posts
+
+    /// Starts (or reopens) a draft that edits a published post, and selects it.
+    @discardableResult
+    func edit(path: String, text: String) -> Draft.ID {
+        if let existing = drafts.first(where: { $0.editing?.path == path && !$0.isMerged }) {
+            selection = existing.id
+            return existing.id
+        }
+        let draft = Draft.editing(path: path, text: text, now: now())
+        drafts.insert(draft, at: 0)
+        try? store.save(draft)
+        selection = draft.id
+        return draft.id
+    }
+
+    // MARK: Publishing
+
+    /// Reads checks, merge and deploy state. A merge seen here (auto-merge, the web) is recorded.
+    func refreshStatus(_ id: Draft.ID) async {
+        guard let publisher, let draft = draft(id), draft.remote?.pullRequest != nil else { return }
+        do {
+            guard let status = try await publisher.status(of: draft) else { return }
+            statuses[id] = status
+            publishProblems[id] = nil
+            if let current = self.draft(id) {
+                let noted = Publisher.noteMerge(status, on: current)
+                if noted != current { replace(noted) }
+            }
+        } catch {
+            publishProblems[id] = Session.describe(error)
+        }
+    }
+
+    /// Publish: today's date unless kept, ready for review, and auto-merge when asked.
+    func publish(_ id: Draft.ID, keepDate: Bool, mergeWhenGreen: Bool) async {
+        await act(id) { publisher, draft in
+            await publisher.publish(draft, keepDate: keepDate, mergeWhenGreen: mergeWhenGreen)
+        }
+    }
+
+    func setMergeWhenGreen(_ on: Bool, for id: Draft.ID) async {
+        await act(id) { publisher, draft in await publisher.setMergeWhenGreen(on, for: draft) }
+    }
+
+    /// Squash-merges now, for when merge when green is off.
+    func merge(_ id: Draft.ID) async {
+        await act(id) { publisher, draft in
+            do {
+                return try await publisher.merge(draft)
+            } catch {
+                var failed = draft
+                failed.syncError = Session.describe(error)
+                return failed
+            }
+        }
+    }
+
+    /// Adds a word cspell flagged to the dictionary, on the draft's branch.
+    func addToDictionary(_ word: String, for id: Draft.ID) async {
+        await act(id) { publisher, draft in
+            do {
+                return try await publisher.addToDictionary(word, draft: draft)
+            } catch {
+                var failed = draft
+                failed.syncError = Session.describe(error)
+                return failed
+            }
+        }
+    }
+
+    /// Runs one publishing step on the latest copy of the draft, keeping text typed meanwhile, then rereads the status.
+    private func act(_ id: Draft.ID, _ step: (Publisher, Draft) async -> Draft) async {
+        guard let publisher, !publishing.contains(id) else { return }
+        flushSaves()
+        // Commit pending typing first so the step works on what's on screen.
+        await sync(id)
+        guard let snapshot = draft(id) else { return }
+        publishing.insert(id)
+        let result = await step(publisher, snapshot)
+        publishing.remove(id)
+        if let current = draft(id) {
+            var merged = current.merging(syncResult: result)
+            // Publish may stamp the date: take its text when nothing was typed meanwhile.
+            if current.text == snapshot.text { merged.text = result.text }
+            replace(merged)
+        }
+        publishProblems[id] = result.syncError
+        await refreshStatus(id)
+    }
+
+    /// Removes a published draft once you're done with it.
+    func dismissPublished(_ id: Draft.ID) {
+        guard draft(id)?.isMerged == true else { return }
+        remove(id)
+    }
+
     // MARK: Deleting
 
     /// Deletes the draft, closing its PR and deleting its branch first so it doesn't come back.
     func delete(_ id: Draft.ID) async {
         guard let draft = draft(id) else { return }
         idleTasks[id]?.cancel()
-        if draft.remote != nil {
+        if draft.remote != nil, !draft.isMerged {
             guard let syncer else { return }
             do {
                 try await syncer.discard(draft)
@@ -264,11 +371,28 @@ final class Drafts {
     }
 
     private func remove(_ id: Draft.ID) {
+        statuses[id] = nil
+        publishProblems[id] = nil
         idleTasks[id]?.cancel()
         idleTasks[id] = nil
         unsaved.remove(id)
         drafts.removeAll { $0.id == id }
         try? store.delete(id)
         if selection == id { selection = nil }
+    }
+}
+
+extension Draft {
+    /// Its PR merged: nothing more to sync.
+    var isMerged: Bool { publishing?.mergeCommitSHA != nil }
+}
+
+/// The post-deploy check: the permalink answers 200. GitHub Pages can lag the deploy by a few seconds.
+struct URLSessionLiveCheck: LiveCheck {
+    func isLive(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        request.httpMethod = "HEAD"
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 }
