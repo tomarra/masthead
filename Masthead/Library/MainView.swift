@@ -122,6 +122,10 @@ struct SidebarView: View {
     @Bindable var library: Library
     let drafts: Drafts
     @State private var showsAllTags = false
+    // Click a section's header (on the Mac, its chevron shows on hover) to fold it away; remembered.
+    @AppStorage("sidebar.expandsFilter") private var expandsFilter = true
+    @AppStorage("sidebar.expandsTags") private var expandsTags = true
+    @AppStorage("sidebar.expandsYears") private var expandsYears = true
 
     var body: some View {
         List(selection: sectionBinding) {
@@ -142,7 +146,7 @@ struct SidebarView: View {
                     .tag(Library.Section.dictionary)
             }
 
-            Section("Filter") {
+            Section("Filter", isExpanded: $expandsFilter) {
                 Label("Posts", systemImage: "doc.richtext").badge(library.count(of: .posts))
                     .tag(Library.Section.kind(.posts))
                 Label("Links", systemImage: "link").badge(library.count(of: .links))
@@ -151,7 +155,7 @@ struct SidebarView: View {
                     .tag(Library.Section.kind(.notes))
             }
 
-            Section("Tags") {
+            Section("Tags", isExpanded: $expandsTags) {
                 let tags = library.index.tagCounts
                 ForEach(showsAllTags ? tags : Array(tags.prefix(8)), id: \.tag) { item in
                     Label(item.tag, systemImage: "tag").badge(item.count)
@@ -164,13 +168,14 @@ struct SidebarView: View {
                 }
             }
 
-            Section("Years") {
+            Section("Years", isExpanded: $expandsYears) {
                 ForEach(library.index.years, id: \.self) { year in
                     Label(String(year), systemImage: "calendar")
                         .tag(Library.Section.year(year))
                 }
             }
         }
+        .listStyle(.sidebar)
         .navigationTitle("Masthead")
         .toolbar {
             ToolbarItem {

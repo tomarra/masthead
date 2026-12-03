@@ -24,8 +24,9 @@ struct PostWorkspace<Editor: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var pane: Pane = .markdown
     @State private var width: CGFloat = 0
-    /// The text the preview shows, trailing typing by a moment so the page doesn't reload per keystroke.
-    @State private var previewText: String?
+    /// The preview's page, rendered off the main thread and trailing typing by a moment, so neither
+    /// keystrokes nor resizing (the inspector opening) re-render the markdown.
+    @State private var rendered: RenderedPreview?
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
 
@@ -60,10 +61,8 @@ struct PostWorkspace<Editor: View>: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: text) {
-            if previewText != nil { try? await Task.sleep(for: .milliseconds(400)) }
-            guard !Task.isCancelled else { return }
-            previewText = text
+        .task(id: previewInput) {
+            await render(previewInput)
         }
         .toolbar {
             ToolbarItemGroup {
@@ -85,18 +84,52 @@ struct PostWorkspace<Editor: View>: View {
         #endif
     }
 
+    private var previewInput: PreviewInput {
+        PreviewInput(text: text, filename: filename, styles: styles, isDark: colorScheme == .dark)
+    }
+
+    private func render(_ input: PreviewInput) async {
+        // Typing waits for a pause; a new post, theme or stylesheet shows right away.
+        if let rendered, rendered.text != input.text { try? await Task.sleep(for: .milliseconds(400)) }
+        guard !Task.isCancelled else { return }
+        let html = await Task.detached(priority: .userInitiated) { input.document() }.value
+        guard !Task.isCancelled else { return }
+        rendered = RenderedPreview(text: input.text, html: html)
+    }
+
     @ViewBuilder
     private var preview: some View {
-        if let parsed = try? Post(parsing: previewText ?? text) {
-            let html = PostPage(post: parsed, filename: filename)
-                .document(styles: styles, appearance: colorScheme == .dark ? .dark : .light)
-            PreviewView(html: html, localImages: localImages)
-                .frame(maxWidth: phoneWidth ? 390 : .infinity)
-                .frame(maxWidth: .infinity)
-                .background(.background.secondary)
+        if let rendered {
+            if let html = rendered.html {
+                PreviewView(html: html, localImages: localImages)
+                    .frame(maxWidth: phoneWidth ? 390 : .infinity)
+                    .frame(maxWidth: .infinity)
+                    .background(.background.secondary)
+            } else {
+                ContentUnavailableView("No Preview", systemImage: "eye.slash",
+                                       description: Text("The front matter needs its opening and closing --- lines."))
+            }
         } else {
-            ContentUnavailableView("No Preview", systemImage: "eye.slash",
-                                   description: Text("The front matter needs its opening and closing --- lines."))
+            Color.clear.background(.background.secondary)
         }
     }
+}
+
+/// What the preview's page is made from.
+private struct PreviewInput: Equatable, Sendable {
+    let text: String
+    let filename: String
+    let styles: SiteStyles
+    let isDark: Bool
+
+    /// The page's HTML, or nil when the text has no front matter.
+    func document() -> String? {
+        guard let post = try? Post(parsing: text) else { return nil }
+        return PostPage(post: post, filename: filename).document(styles: styles, appearance: isDark ? .dark : .light)
+    }
+}
+
+private struct RenderedPreview {
+    let text: String
+    let html: String?
 }
