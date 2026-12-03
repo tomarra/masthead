@@ -14,6 +14,11 @@ struct PostListView: View {
                 PostRow(post: post).tag(post.id)
             }
         }
+        .contextMenu(forSelectionType: IndexedPost.ID.self) { ids in
+            if let id = ids.first, let post = library.index.posts.first(where: { $0.id == id }) {
+                PostContextMenu(post: post, library: library, drafts: drafts)
+            }
+        }
         .overlay {
             if posts.isEmpty {
                 if !library.hasLoaded && library.isRefreshing {
@@ -37,10 +42,11 @@ struct PostListView: View {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await library.refresh() }
                 }
-                .keyboardShortcut("r", modifiers: .command)
                 .disabled(library.isRefreshing)
+                .help("Check GitHub for new and changed posts (⌘R)")
             }
         }
+        .focusedSceneValue(\.refreshAction, library.isRefreshing ? nil : { Task { await library.refresh() } })
     }
 
     private var title: String {
@@ -68,6 +74,32 @@ struct PostListView: View {
                 Banner(text: problem, systemImage: "exclamationmark.triangle", tint: .red)
             }
         }
+    }
+}
+
+/// Right-click on a published post.
+private struct PostContextMenu: View {
+    let post: IndexedPost
+    let library: Library
+    let drafts: Drafts
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Edit as Draft", systemImage: "square.and.pencil") {
+            Task {
+                guard let text = try? await library.text(of: post) else { return }
+                drafts.edit(path: post.path, text: text)
+                library.section = .drafts
+            }
+        }
+        .disabled(!drafts.canSync)
+        Button("Open on tomarra.com", systemImage: "safari") { openURL(post.liveURL) }
+        Divider()
+        Button("Copy Link", systemImage: "link") { Pasteboard.copy(post.liveURL.absoluteString) }
+        Button("Copy Markdown Link", systemImage: "text.badge.plus") {
+            Pasteboard.copy("[\(post.title ?? post.slug)](\(post.liveURL.absoluteString))")
+        }
+        ShareLink(item: post.liveURL)
     }
 }
 

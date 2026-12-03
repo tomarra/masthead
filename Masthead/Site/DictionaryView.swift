@@ -9,13 +9,15 @@ struct DictionaryView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var newWord = ""
     @State private var showsPullRequest = false
+    /// The word the Delete key removes, on the Mac.
+    @State private var selectedWord: String?
     @FocusState private var addFocused: Bool
 
     private var maintenance: SiteMaintenance { dictionary.maintenance }
 
     var body: some View {
         let words = dictionary.visibleWords
-        List {
+        wordList {
             Section {
                 addRow
             } footer: {
@@ -29,6 +31,7 @@ struct DictionaryView: View {
             Section {
                 ForEach(words, id: \.self) { word in
                     WordRow(word: word, isAdded: dictionary.added.contains(word.lowercased()))
+                        .tag(word)
                         .contextMenu { actions(for: word) }
                         .swipeActions { actions(for: word) }
                 }
@@ -91,10 +94,22 @@ struct DictionaryView: View {
                         await dictionary.load(force: true)
                     }
                 }
-                .keyboardShortcut("r", modifiers: .command)
                 .disabled(dictionary.isLoading)
+                .help("Reload the word list and the pull request (⌘R)")
             }
         }
+        .focusedSceneValue(\.refreshAction, dictionary.isLoading ? nil : {
+            Task {
+                await maintenance.refresh()
+                await dictionary.load(force: true)
+            }
+        })
+        #if os(macOS)
+        .onDeleteCommand {
+            guard let word = selectedWord, !dictionary.isWorking else { return }
+            Task { await dictionary.remove(word) }
+        }
+        #endif
         .sheet(isPresented: $showsPullRequest) {
             NavigationStack {
                 ChorePullRequestView(maintenance: maintenance, addWord: { await dictionary.add($0) })
@@ -107,6 +122,16 @@ struct DictionaryView: View {
         }
         .task { await dictionary.load() }
         .onChange(of: maintenance.revision) { Task { await dictionary.load() } }
+    }
+
+    /// Selectable on the Mac, for the Delete key; on iPhone and iPad a tap does nothing, as before.
+    @ViewBuilder
+    private func wordList(@ViewBuilder _ content: () -> some View) -> some View {
+        #if os(macOS)
+        List(selection: $selectedWord, content: content)
+        #else
+        List(content: content)
+        #endif
     }
 
     private var addProblem: String? {

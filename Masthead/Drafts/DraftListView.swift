@@ -4,6 +4,7 @@ import SyncEngine
 
 struct DraftListView: View {
     @Bindable var drafts: Drafts
+    @State private var pendingDelete: Draft.ID?
 
     var body: some View {
         List(selection: $drafts.selection) {
@@ -13,6 +14,16 @@ struct DraftListView: View {
                     .tag(draft.id)
             }
         }
+        .contextMenu(forSelectionType: Draft.ID.self) { ids in
+            if let id = ids.first, let draft = drafts.draft(id) {
+                DraftContextMenu(draft: draft, drafts: drafts, delete: { pendingDelete = id })
+            }
+        }
+        #if os(macOS)
+        // The Delete key (and Edit › Delete) on the selected draft.
+        .onDeleteCommand { pendingDelete = drafts.selection }
+        #endif
+        .deleteDraftConfirmation(drafts: drafts, pending: $pendingDelete)
         .overlay {
             if drafts.drafts.isEmpty {
                 ContentUnavailableView {
@@ -45,11 +56,12 @@ struct DraftListView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         Task { await drafts.refresh() }
                     }
-                    .keyboardShortcut("r", modifiers: .command)
                     .disabled(drafts.isRefreshing)
+                    .help("Check GitHub for drafts started on other devices (⌘R)")
                 }
             }
         }
+        .focusedSceneValue(\.refreshAction, !drafts.canSync || drafts.isRefreshing ? nil : { Task { await drafts.refresh() } })
         .alert("Couldn't Delete the Draft", isPresented: Binding(
             get: { drafts.deleteProblem != nil }, set: { if !$0 { drafts.deleteProblem = nil } }
         )) {
@@ -60,19 +72,17 @@ struct DraftListView: View {
     }
 }
 
-/// "+" with the kinds of post the site takes. ⌘N makes a post.
+/// "+" with the kinds of post the site takes.
 struct NewDraftMenu: View {
     let drafts: Drafts
     var onCreate: () -> Void = {}
 
     var body: some View {
         Menu("New", systemImage: "plus") {
+            // File › New Post (⌘N), New Link Post (⇧⌘N) and New Note (⌥⌘N) carry the shortcuts.
             Button("Post", systemImage: "doc.richtext") { create(.post) }
-                .keyboardShortcut("n", modifiers: .command)
             Button("Link Post", systemImage: "link") { create(.linkPost) }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Note", systemImage: "text.bubble") { create(.micro) }
-                .keyboardShortcut("n", modifiers: [.command, .option])
         } primaryAction: {
             create(.post)
         }
@@ -82,6 +92,35 @@ struct NewDraftMenu: View {
     private func create(_ layout: PostLayout) {
         drafts.create(layout)
         onCreate()
+    }
+}
+
+/// Right-click on a draft.
+private struct DraftContextMenu: View {
+    let draft: Draft
+    let drafts: Drafts
+    let delete: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { Task { await drafts.sync(draft.id) } }
+            .disabled(!drafts.canSync || draft.isMerged || draft.syncBlocker != nil || draft.conflict != nil
+                      || drafts.syncing.contains(draft.id))
+        Button(draft.publishing == nil ? "Publish…" : "Publish Status…", systemImage: "paperplane") {
+            drafts.selection = draft.id
+            model.publishRequest = draft.id
+        }
+        .disabled(!drafts.canSync || draft.remote?.pullRequest == nil)
+        Divider()
+        if let pr = draft.remote?.pullRequest {
+            Button("Open Pull Request #\(pr.number)", systemImage: "arrow.up.forward.square") { openURL(pr.url) }
+        }
+        if let branch = draft.remote?.branch {
+            Button("Copy Branch Name", systemImage: "doc.on.doc") { Pasteboard.copy(branch) }
+        }
+        Divider()
+        Button("Delete…", systemImage: "trash", role: .destructive, action: delete)
     }
 }
 

@@ -12,64 +12,19 @@ struct PendingImage: Identifiable {
     var id: String { filename }
 }
 
-/// "Add Image" in the editor's toolbar: Photos or Files, then the WebP conversion, then the details sheet.
-struct AddImageMenu: View {
-    let drafts: Drafts
-    let id: Draft.ID
-    let editor: MarkdownEditorProxy
+/// Adding an image to a draft: the picked photo or file, its WebP conversion, then the details sheet.
+/// The editor owns it, so Insert › Image… works with the toolbar item hidden.
+@MainActor
+@Observable
+final class ImageImport {
+    var photo: PhotosPickerItem?
+    var importsFile = false
+    private(set) var isProcessing = false
+    var pending: PendingImage?
+    var problem: String?
 
-    @State private var photo: PhotosPickerItem?
-    @State private var importsFile = false
-    @State private var isProcessing = false
-    @State private var pending: PendingImage?
-    @State private var problem: String?
-
-    var body: some View {
-        Menu {
-            PhotosPicker(selection: $photo, matching: .images, photoLibrary: .shared()) {
-                Label("Photo Library…", systemImage: "photo.on.rectangle")
-            }
-            Button("Choose File…", systemImage: "folder") { importsFile = true }
-        } label: {
-            if isProcessing {
-                ProgressView().controlSize(.small)
-            } else {
-                Label("Add Image", systemImage: "photo.badge.plus")
-            }
-        }
-        .disabled(isProcessing)
-        .help("Add a photo or screenshot; it's converted to WebP with location and camera data removed")
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            photo = nil
-            Task {
-                await add(suggestedName: nil) {
-                    guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadUnknown) }
-                    return data
-                }
-            }
-        }
-        .fileImporter(isPresented: $importsFile, allowedContentTypes: [.image]) { result in
-            guard case .success(let url) = result else { return }
-            Task {
-                await add(suggestedName: url.deletingPathExtension().lastPathComponent) {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    return try Data(contentsOf: url)
-                }
-            }
-        }
-        .sheet(item: $pending) { image in
-            ImageDetailsSheet(image: image, drafts: drafts, id: id, editor: editor)
-        }
-        .alert("Couldn't Add the Image", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(problem ?? "")
-        }
-    }
-
-    private func add(suggestedName: String?, load: () async throws -> Data) async {
+    /// Converts and saves the image, then shows its details sheet.
+    func add(to drafts: Drafts, id: Draft.ID, suggestedName: String?, load: () async throws -> Data) async {
         isProcessing = true
         defer { isProcessing = false }
         do {
@@ -79,6 +34,78 @@ struct AddImageMenu: View {
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    /// A picked or dropped file.
+    func add(file url: URL, to drafts: Drafts, id: Draft.ID) async {
+        await add(to: drafts, id: id, suggestedName: url.deletingPathExtension().lastPathComponent) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try Data(contentsOf: url)
+        }
+    }
+}
+
+/// "Add Image" in the editor's toolbar: Photos or Files.
+struct AddImageMenu: View {
+    @Bindable var images: ImageImport
+
+    var body: some View {
+        Menu {
+            PhotosPicker(selection: $images.photo, matching: .images, photoLibrary: .shared()) {
+                Label("Photo Library…", systemImage: "photo.on.rectangle")
+            }
+            Button("Choose File…", systemImage: "folder") { images.importsFile = true }
+        } label: {
+            if images.isProcessing {
+                ProgressView().controlSize(.small)
+            } else {
+                Label("Add Image", systemImage: "photo.badge.plus")
+            }
+        }
+        .disabled(images.isProcessing)
+        .help("Add a photo or screenshot (⇧⌘I); it's converted to WebP with location and camera data removed")
+    }
+}
+
+extension View {
+    /// The pickers, conversion and details sheet behind `ImageImport`, attached to the editor.
+    func imageImport(_ images: ImageImport, drafts: Drafts, id: Draft.ID, editor: MarkdownEditorProxy) -> some View {
+        modifier(ImageImportFlow(images: images, drafts: drafts, id: id, editor: editor))
+    }
+}
+
+private struct ImageImportFlow: ViewModifier {
+    @Bindable var images: ImageImport
+    let drafts: Drafts
+    let id: Draft.ID
+    let editor: MarkdownEditorProxy
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: images.photo) { _, item in
+                guard let item else { return }
+                images.photo = nil
+                Task {
+                    await images.add(to: drafts, id: id, suggestedName: nil) {
+                        guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadUnknown) }
+                        return data
+                    }
+                }
+            }
+            .fileImporter(isPresented: $images.importsFile, allowedContentTypes: [.image]) { result in
+                guard case .success(let url) = result else { return }
+                Task { await images.add(file: url, to: drafts, id: id) }
+            }
+            .sheet(item: $images.pending) { image in
+                ImageDetailsSheet(image: image, drafts: drafts, id: id, editor: editor)
+            }
+            .alert("Couldn't Add the Image", isPresented: Binding(get: { images.problem != nil },
+                                                                 set: { if !$0 { images.problem = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(images.problem ?? "")
+            }
     }
 }
 

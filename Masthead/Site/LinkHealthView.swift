@@ -52,6 +52,7 @@ struct LinkHealthView: View {
         .navigationBarTitleDisplayMode(isCompact ? .inline : .automatic)
         #endif
         .refreshable { await health.refresh() }
+        .focusedSceneValue(\.refreshAction, { Task { await health.refresh() } })
         .task { await poll() }
         .sheet(item: $replacing) { link in
             ReplaceLinkView(health: health, link: link, post: library.index.post(for: link))

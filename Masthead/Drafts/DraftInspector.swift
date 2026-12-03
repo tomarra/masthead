@@ -44,12 +44,7 @@ struct DraftInspector: View {
                         .help("A published post keeps its date and slug, so its link never breaks")
                 } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    TextField("URL slug", text: slug, prompt: Text(draft.layout == .micro
-                        ? Slug.make(forNote: draft.body, createdAt: draft.createdAt) : Slug.make(from: draft.title ?? "")))
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
+                    slugField
                     Group {
                         if !Slug.isValid(draft.slug) && draft.hasContent {
                             Text("Letters, numbers, dots, dashes and underscores only").foregroundStyle(.red)
@@ -70,7 +65,7 @@ struct DraftInspector: View {
             if draft.layout == .post {
                 Section {
                     FrontMatterField("Description", value: draft.post?.description,
-                                     prompt: "Shown on the home page and in link previews") { value in
+                                     prompt: "Shown on the home page and in link previews", showsLabel: false) { value in
                         update { $0.description = value }
                     }
                     .lineLimit(3...8)
@@ -104,6 +99,20 @@ struct DraftInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var slugField: some View {
+        let field = TextField("URL slug", text: slug, prompt: Text(draft.layout == .micro
+            ? Slug.make(forNote: draft.body, createdAt: draft.createdAt) : Slug.make(from: draft.title ?? "")))
+            .autocorrectionDisabled()
+        #if os(macOS)
+        InspectorFieldLayout(label: "URL slug") {
+            field.labelsHidden().textFieldStyle(.roundedBorder)
+        }
+        #else
+        field.textInputAutocapitalization(.never)
+        #endif
     }
 
     // MARK: Bindings into the front matter
@@ -153,20 +162,24 @@ struct FrontMatterField: View {
     let value: String?
     let prompt: String
     let axis: Axis
+    /// False when a section header already names the field (the Mac shows labels above fields).
+    let showsLabel: Bool
     let commit: (String?) -> Void
     @State private var text: String
 
-    init(_ label: String, value: String?, prompt: String, axis: Axis = .vertical, commit: @escaping (String?) -> Void) {
+    init(_ label: String, value: String?, prompt: String, axis: Axis = .vertical, showsLabel: Bool = true,
+         commit: @escaping (String?) -> Void) {
         self.label = label
         self.value = value
         self.prompt = prompt
         self.axis = axis
+        self.showsLabel = showsLabel
         self.commit = commit
         _text = State(initialValue: value ?? "")
     }
 
     var body: some View {
-        TextField(label, text: $text, prompt: Text(prompt), axis: axis)
+        field
             .onChange(of: text) { _, typed in
                 // Front-matter values here are one line; a Return becomes a space.
                 let trimmed = typed.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
@@ -178,6 +191,39 @@ struct FrontMatterField: View {
                     text = stored ?? ""
                 }
             }
+    }
+}
+
+extension FrontMatterField {
+    @ViewBuilder
+    private var field: some View {
+        #if os(macOS)
+        // A grouped Mac form puts a field's label on the left and right-aligns what's typed, which
+        // wraps a description into a narrow ragged column. Label above, bordered field below, instead.
+        InspectorFieldLayout(label: showsLabel ? label : nil) {
+            TextField(label, text: $text, prompt: Text(prompt), axis: axis)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+        }
+        #else
+        TextField(label, text: $text, prompt: Text(prompt), axis: axis)
+        #endif
+    }
+}
+
+/// A label over its control, the way Mac inspectors (Pages, Xcode) lay out text fields.
+struct InspectorFieldLayout<Content: View>: View {
+    let label: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let label {
+                Text(label).font(.subheadline).foregroundStyle(.secondary)
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

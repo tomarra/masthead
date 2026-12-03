@@ -248,13 +248,8 @@ class TextViewCoordinator: NSObject {
     var fontSize: CGFloat = 14
     var flagged: Set<String> = []
 
-    /// Puts new text from outside (the inspector, a sync) into the view, keeping the selection where it can.
-    func replace(_ storage: NSTextStorage, with text: String, selection: inout NSRange) {
-        let length = (text as NSString).length
-        storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: text)
-        MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged)
-        selection = NSRange(location: min(selection.location, length), length: 0)
-    }
+    /// True while text from outside goes in, so the view's change callback doesn't echo it back.
+    var isApplyingOutsideEdit = false
 }
 
 #if os(macOS)
@@ -285,6 +280,9 @@ private struct TextViewRepresentable: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.smartInsertDeleteEnabled = false
         textView.isContinuousSpellCheckingEnabled = onChange != nil
+        // Edit › Find (⌘F, ⌘G, ⌘E) in the find bar above the text.
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.delegate = context.coordinator
         proxy?.textView = textView
         return scroll
@@ -301,15 +299,17 @@ private struct TextViewRepresentable: NSViewRepresentable {
             if textView.string == text { MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged) }
         }
         guard textView.string != text else { return }
-        var selection = textView.selectedRange()
-        context.coordinator.replace(storage, with: text, selection: &selection)
-        textView.setSelectedRange(selection)
+        context.coordinator.isApplyingOutsideEdit = true
+        OutsideEdit.apply(text, to: textView)
+        context.coordinator.isApplyingOutsideEdit = false
+        MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged)
         textView.typingAttributes = MarkdownStyler.baseAttributes(fontSize: fontSize)
     }
 
     final class Coordinator: TextViewCoordinator, NSTextViewDelegate {
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView, let storage = textView.textStorage else { return }
+            guard !isApplyingOutsideEdit, let textView = notification.object as? NSTextView,
+                  let storage = textView.textStorage else { return }
             // Restyling mid-composition (Japanese input, accents) would break the marked text.
             if !textView.hasMarkedText() {
                 MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged)
@@ -342,6 +342,7 @@ private struct TextViewRepresentable: UIViewRepresentable {
         view.autocorrectionType = .no
         view.dataDetectorTypes = []
         view.keyboardDismissMode = .interactive
+        view.isFindInteractionEnabled = true
         view.delegate = context.coordinator
         proxy?.textView = view
         return view
@@ -361,14 +362,18 @@ private struct TextViewRepresentable: UIViewRepresentable {
             }
         }
         guard view.text != text else { return }
-        var selection = view.selectedRange
-        context.coordinator.replace(view.textStorage, with: text, selection: &selection)
+        context.coordinator.isApplyingOutsideEdit = true
+        OutsideEdit.apply(text, to: view)
+        context.coordinator.isApplyingOutsideEdit = false
+        let selection = view.selectedRange
+        MarkdownStyler.apply(to: view.textStorage, fontSize: fontSize, flagged: flagged)
         view.selectedRange = selection
         view.typingAttributes = MarkdownStyler.baseAttributes(fontSize: fontSize)
     }
 
     final class Coordinator: TextViewCoordinator, UITextViewDelegate {
         func textViewDidChange(_ view: UITextView) {
+            guard !isApplyingOutsideEdit else { return }
             if view.markedTextRange == nil {
                 let selection = view.selectedRange
                 MarkdownStyler.apply(to: view.textStorage, fontSize: fontSize, flagged: flagged)
