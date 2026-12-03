@@ -49,7 +49,11 @@ struct ImagePipelineTests {
         let url = try #require(Bundle.module.url(forResource: "gps-tagged", withExtension: "heic", subdirectory: "Fixtures"))
         let fromFile = try ImagePipeline.process(contentsOf: url)
         let fromData = try ImagePipeline.process(Self.gpsTaggedHEIC())
-        #expect(fromFile.webPData == fromData.webPData)
+        // Same image, not same bytes: ImageIO may decode HEIC a little differently from a URL than
+        // from data (the iOS simulator decodes HEVC in software), so compare pixels within tolerance.
+        #expect(fromFile.pixelWidth == fromData.pixelWidth && fromFile.pixelHeight == fromData.pixelHeight)
+        let difference = try Self.meanAbsoluteDifference(Self.decode(fromFile.webPData), Self.decode(fromData.webPData))
+        #expect(difference < 1.0, "mean per-channel difference \(difference)")
         #expect(fromFile.originalByteCount == fromData.originalByteCount)
         #expect(fromFile.originalType == UTType.heic.identifier)
         #expect(try Self.properties(of: fromFile.webPData)[kCGImagePropertyGPSDictionary] == nil)
@@ -121,6 +125,27 @@ struct ImagePipelineTests {
     static func properties(of data: Data) throws -> [CFString: Any] {
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
+
+    /// Mean absolute difference per 8-bit channel between two images of the same size, drawn as sRGB RGBA.
+    static func meanAbsoluteDifference(_ a: CGImage, _ b: CGImage) throws -> Double {
+        try #require(a.width == b.width && a.height == b.height)
+        func pixels(_ image: CGImage) throws -> [UInt8] {
+            var buffer = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            try buffer.withUnsafeMutableBytes { raw in
+                let context = try #require(CGContext(
+                    data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                    bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            return buffer
+        }
+        let (pa, pb) = (try pixels(a), try pixels(b))
+        var total = 0
+        for i in pa.indices { total += abs(Int(pa[i]) - Int(pb[i])) }
+        return Double(total) / Double(pa.count)
     }
 
     static func decode(_ data: Data) throws -> CGImage {
