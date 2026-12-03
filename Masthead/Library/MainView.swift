@@ -8,6 +8,8 @@ struct MainView: View {
     @Environment(Session.self) private var session
     @State var library: Library
     @State var drafts: Drafts
+    /// The Site section's maintenance PR and screens.
+    @State var site: SiteMaintenance
     /// A `masthead://` link to handle, cleared once handled.
     @Binding var link: MastheadLink?
     @Environment(\.scenePhase) private var scenePhase
@@ -21,13 +23,19 @@ struct MainView: View {
             Group {
                 if library.section == .drafts {
                     DraftListView(drafts: drafts)
+                } else if library.section == .dictionary {
+                    DictionaryView(dictionary: site.dictionary)
                 } else {
                     PostListView(library: library, drafts: drafts)
                 }
             }
             .navigationSplitViewColumnWidth(min: 280, ideal: 340)
         } detail: {
-            if library.section == .drafts {
+            if library.section == .dictionary {
+                NavigationStack {
+                    ChorePullRequestView(maintenance: site, addWord: { await site.dictionary.add($0) })
+                }
+            } else if library.section == .drafts {
                 if let id = drafts.selectedDraft?.id {
                     DraftEditorView(library: library, drafts: drafts, id: id)
                         .id(id)
@@ -114,6 +122,11 @@ struct SidebarView: View {
                 Label("Published", systemImage: "globe")
                     .badge(library.index.posts.count)
                     .tag(Library.Section.published)
+            }
+
+            Section("Site") {
+                Label("Dictionary", systemImage: "character.book.closed")
+                    .tag(Library.Section.dictionary)
             }
 
             Section("Filter") {
