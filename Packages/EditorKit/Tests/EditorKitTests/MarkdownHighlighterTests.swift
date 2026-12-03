@@ -93,3 +93,29 @@ struct MarkdownHighlighterTests {
         }
     }
 }
+
+@Suite("Inserting a block at the cursor")
+struct InsertBlockTests {
+    @Test("A block gets just the blank lines it needs to be its own paragraph")
+    @MainActor
+    func padding() {
+        let block = "![a](/images/posts/a.webp)"
+        #expect(MarkdownEditorProxy.padded(block, before: "", after: "") == block + "\n")
+        #expect(MarkdownEditorProxy.padded(block, before: "Text.", after: "") == "\n\n" + block + "\n")
+        #expect(MarkdownEditorProxy.padded(block, before: "Text.\n", after: "\nMore.") == "\n" + block + "\n")
+        #expect(MarkdownEditorProxy.padded(block, before: "Text.\n\n", after: "\n\nMore.") == block)
+        #expect(MarkdownEditorProxy.padded(block, before: "Mid", after: "dle") == "\n\n" + block + "\n\n")
+    }
+}
+
+extension InsertBlockTests {
+    @Test("A cursor in the front matter, or never placed, inserts at the end")
+    @MainActor
+    func range() {
+        let text = "---\nlayout: post\n---\n\nBody.\n" as NSString
+        #expect(MarkdownEditorProxy.insertionRange(NSRange(location: 0, length: 0), in: text) == NSRange(location: text.length, length: 0))
+        #expect(MarkdownEditorProxy.insertionRange(NSRange(location: 22, length: 0), in: text) == NSRange(location: 22, length: 0))
+        #expect(MarkdownEditorProxy.insertionRange(NSRange(location: 3, length: 0), in: "No front matter") == NSRange(location: 3, length: 0))
+        #expect(MarkdownEditorProxy.insertionRange(NSRange(location: 99, length: 0), in: text) == NSRange(location: text.length, length: 0))
+    }
+}

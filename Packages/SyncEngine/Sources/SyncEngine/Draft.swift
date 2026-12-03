@@ -24,6 +24,11 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public var conflict: Conflict?
     /// Why the last sync failed, for the editor's status line. Cleared by the next good sync.
     public var syncError: String?
+    /// Filenames of images added on this device, already WebP; `DraftStore` keeps their bytes.
+    /// Only the ones the text references are committed.
+    public var images: [String]
+    /// The `images/posts/` filenames on the branch at `remote.headOid`.
+    public var syncedImages: [String]
 
     public struct Remote: Codable, Hashable, Sendable {
         public var branch: String
@@ -64,11 +69,14 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         public var text: String
         public var headOid: String
         public var path: String
+        /// The branch's `images/posts/` files, when GitHub said (nil: unknown).
+        public var images: [String]?
 
-        public init(text: String, headOid: String, path: String) {
+        public init(text: String, headOid: String, path: String, images: [String]? = nil) {
             self.text = text
             self.headOid = headOid
             self.path = path
+            self.images = images
         }
     }
 
@@ -79,6 +87,29 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         self.createdAt = createdAt
         updatedAt = createdAt
         self.remote = remote
+        images = []
+        syncedImages = []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, customSlug, createdAt, updatedAt, remote, syncedText, syncedAt, conflict, syncError, images, syncedImages
+    }
+
+    /// Drafts saved before images existed have no image keys.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        customSlug = try c.decodeIfPresent(String.self, forKey: .customSlug)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        remote = try c.decodeIfPresent(Remote.self, forKey: .remote)
+        syncedText = try c.decodeIfPresent(String.self, forKey: .syncedText)
+        syncedAt = try c.decodeIfPresent(Date.self, forKey: .syncedAt)
+        conflict = try c.decodeIfPresent(Conflict.self, forKey: .conflict)
+        syncError = try c.decodeIfPresent(String.self, forKey: .syncError)
+        images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
+        syncedImages = try c.decodeIfPresent([String].self, forKey: .syncedImages) ?? []
     }
 
     /// A blank post or link post in the site's house style, dated today.
@@ -125,10 +156,31 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         return nil
     }
 
-    /// Typed since the last sync, or renamed.
+    /// Images this device holds that the text uses: what the branch should have.
+    public var imagesToCommit: [String] {
+        guard let post else { return [] }
+        let local = Set(images)
+        return PostImage.referencedFilenames(in: post).filter(local.contains)
+    }
+
+    /// Images on the branch, put there by this draft, that the text no longer uses.
+    public var imagesToRemove: [String] {
+        let wanted = Set(imagesToCommit)
+        // Only images added on this device: the rest of the branch's images aren't this draft's to delete.
+        return syncedImages.filter { images.contains($0) && !wanted.contains($0) }
+    }
+
+    /// Typed since the last sync, renamed, or an image added or removed.
     public var isDirty: Bool {
         guard let remote, let path = remote.path else { return true }
+        let synced = Set(syncedImages)
         return text != syncedText || path != self.path.repoPath
+            || imagesToCommit.contains { !synced.contains($0) } || !imagesToRemove.isEmpty
+    }
+
+    /// A free filename for a new image, from `stem` (a picked file's name, or the post's slug).
+    public func newImageFilename(stem: String) -> String {
+        PostImage.filename(stem: stem, taken: Set(images + syncedImages))
     }
 
     /// The PR title the site's semantic check accepts.
@@ -144,6 +196,8 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         merged.syncedAt = result.syncedAt
         merged.conflict = result.conflict
         merged.syncError = result.syncError
+        merged.syncedImages = result.syncedImages
+        // An image added while the sync ran is in `self.images`, so keep this side's list.
         return merged
     }
 }

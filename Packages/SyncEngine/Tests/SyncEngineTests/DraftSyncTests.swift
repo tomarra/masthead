@@ -171,7 +171,7 @@ struct DraftSyncTests {
 
         draft.text += "From the Mac.\n"
         let result = await syncer(github).sync(draft)
-        #expect(result.conflict == Draft.Conflict(text: theirs, headOid: theirHead, path: path))
+        #expect(result.conflict == Draft.Conflict(text: theirs, headOid: theirHead, path: path, images: []))
         #expect(result.text == draft.text)
         #expect(github.files(on: draft.remote!.branch)[path] == theirs)
 

@@ -87,13 +87,51 @@ public struct DraftStore: Sendable {
         try encoder.encode(draft).write(to: url(for: draft.id), options: .atomic)
     }
 
+    /// Deletes the draft and its images.
     public func delete(_ id: Draft.ID) throws {
-        let url = url(for: id)
-        guard FileManager.default.fileExists(atPath: url.path()) else { return }
-        try FileManager.default.removeItem(at: url)
+        for url in [url(for: id), imageDirectory(for: id)] where FileManager.default.fileExists(atPath: url.path()) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     private func url(for id: Draft.ID) -> URL {
         directory.appending(path: "\(id.uuidString).json")
+    }
+
+    // MARK: Images
+
+    /// Saves an image's WebP bytes beside the draft. The filename must be a bare name, no slashes.
+    public func saveImage(_ data: Data, filename: String, for id: Draft.ID) throws {
+        let folder = imageDirectory(for: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try data.write(to: try imageURL(filename, for: id), options: .atomic)
+    }
+
+    /// Where an image is on disk, for the preview. Nil when the draft doesn't have it.
+    public func imageFileURL(_ filename: String, for id: Draft.ID) -> URL? {
+        guard let url = try? imageURL(filename, for: id), FileManager.default.fileExists(atPath: url.path()) else { return nil }
+        return url
+    }
+
+    private func imageDirectory(for id: Draft.ID) -> URL {
+        directory.appending(path: id.uuidString, directoryHint: .isDirectory)
+    }
+
+    private func imageURL(_ filename: String, for id: Draft.ID) throws -> URL {
+        guard !filename.isEmpty, !filename.contains("/"), !filename.hasPrefix(".") else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        return imageDirectory(for: id).appending(path: filename)
+    }
+}
+
+/// Where a sync gets the bytes of a draft's images.
+public protocol DraftImageSource: Sendable {
+    func imageData(_ filename: String, for id: Draft.ID) throws -> Data
+}
+
+extension DraftStore: DraftImageSource {
+    public func imageData(_ filename: String, for id: Draft.ID) throws -> Data {
+        try Data(contentsOf: try imageURL(filename, for: id))
     }
 }

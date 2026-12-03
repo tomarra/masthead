@@ -73,6 +73,21 @@ struct DraftInspector: View {
                 }
             }
 
+            if draft.layout != .linkPost, let post = draft.post {
+                let images = PostImage.referencedFilenames(in: post)
+                Section {
+                    Picker("Cover image", selection: cover) {
+                        Text("None").tag(String?.none)
+                        ForEach(images, id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                    .disabled(images.isEmpty)
+                } header: {
+                    Text("Cover image")
+                } footer: {
+                    Text(images.isEmpty ? "Add an image to the post to use it as the cover." : "Shown on the home page and in link previews.")
+                }
+            }
+
             Section("Tags") {
                 TagEditor(tags: tags, suggestions: knownTags)
             }
@@ -86,6 +101,10 @@ struct DraftInspector: View {
         guard var post = draft.post else { return }
         change(&post)
         drafts.setText(post.serialized(), for: draft.id)
+    }
+
+    private var cover: Binding<String?> {
+        Binding(get: { draft.post?.image }, set: { value in update { $0.image = value } })
     }
 
     private var layout: Binding<PostLayout> {
