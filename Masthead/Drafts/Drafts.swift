@@ -1,6 +1,7 @@
 import Foundation
 import GitHubKit
 import MediaKit
+import CaptureKit
 import Observation
 import SiteKit
 import SyncEngine
@@ -29,16 +30,20 @@ final class Drafts {
     /// Why the last status read or publishing action failed, for the Publish screen.
     private(set) var publishProblems: [Draft.ID: String] = [:]
     private(set) var publishing: Set<Draft.ID> = []
+    /// Shared items that couldn't become drafts yet, for the list's banner.
+    var captureProblem: String?
 
     /// False in demo mode: drafts stay on the device.
     var canSync: Bool { syncer != nil }
 
-    private let store: DraftStore
+    let store: DraftStore
+    /// Where the extensions leave captures (see CaptureImport.swift). Nil: nothing to import.
+    let captures: CaptureStore?
     private let syncer: DraftSyncer?
     private let publisher: Publisher?
     private let idleDelay: Duration
     private let saveDelay: Duration
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     private var idleTasks: [Draft.ID: Task<Void, Never>] = [:]
     private var unsaved: Set<Draft.ID> = []
     private var saveTask: Task<Void, Never>?
@@ -48,12 +53,14 @@ final class Drafts {
     init(
         store: DraftStore = .standard(),
         remote: (any DraftRemote)?,
+        captures: CaptureStore? = nil,
         idleDelay: Duration = .seconds(60),
         saveDelay: Duration = .milliseconds(500),
         live: (any LiveCheck)? = URLSessionLiveCheck(),
         now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
+        self.captures = captures
         syncer = remote.map { DraftSyncer(remote: $0, images: store, now: now) }
         publisher = remote.map { Publisher(remote: $0, images: store, live: live, now: now) }
         self.idleDelay = idleDelay
@@ -253,6 +260,12 @@ final class Drafts {
     func useTheirs(_ id: Draft.ID) {
         guard let draft = draft(id) else { return }
         replace(DraftSyncer.useTheirs(draft, now: now()))
+    }
+
+    /// Adds a draft made elsewhere (an imported capture) at the top of the list. It's already saved.
+    func adoptImported(_ draft: Draft) {
+        guard self.draft(draft.id) == nil else { return }
+        drafts.insert(draft, at: 0)
     }
 
     // MARK: Editing published posts

@@ -1,3 +1,4 @@
+import CaptureKit
 import SiteKit
 import SwiftUI
 import SyncEngine
@@ -7,6 +8,8 @@ struct MainView: View {
     @Environment(Session.self) private var session
     @State var library: Library
     @State var drafts: Drafts
+    /// A `masthead://` link to handle, cleared once handled.
+    @Binding var link: MastheadLink?
     @Environment(\.scenePhase) private var scenePhase
     @State private var columns = NavigationSplitViewVisibility.all
 
@@ -57,12 +60,27 @@ struct MainView: View {
             case .background, .inactive:
                 Task { await drafts.syncAllDirty() }
             case .active:
+                // Pick up what the share extensions, widget and intents left, then sync it.
+                drafts.importCaptures()
                 Task { await drafts.refresh() }
             @unknown default:
                 break
             }
         }
+        .onChange(of: link, initial: true) { _, link in
+            guard let link else { return }
+            library.section = .drafts
+            drafts.open(link)
+            self.link = nil
+        }
         .task {
+            // An extension saved while the app is running (the Mac, or iPad side by side).
+            for await _ in CaptureNotifications.changes() {
+                if !drafts.importCaptures().isEmpty { await drafts.syncAllDirty() }
+            }
+        }
+        .task {
+            drafts.importCaptures()
             async let drafted: Void = drafts.refresh()
             await library.refresh()
             #if DEBUG

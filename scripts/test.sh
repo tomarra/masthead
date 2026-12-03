@@ -20,7 +20,7 @@ case $tier in
         ;;
 esac
 
-packages=(SiteKit GitHubKit SyncEngine EditorKit MediaKit PreviewKit)
+packages=(SiteKit GitHubKit SyncEngine EditorKit MediaKit PreviewKit CaptureKit)
 derived=${DERIVED_DATA:-$root/build/DerivedData}
 logs=$derived/logs
 mkdir -p "$logs"

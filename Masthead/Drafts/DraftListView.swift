@@ -27,8 +27,13 @@ struct DraftListView: View {
         .refreshable { await drafts.refresh() }
         .navigationTitle("Drafts")
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let problem = drafts.problem {
-                Banner(text: problem, systemImage: "exclamationmark.triangle", tint: .red)
+            VStack(spacing: 0) {
+                if let problem = drafts.problem {
+                    Banner(text: problem, systemImage: "exclamationmark.triangle", tint: .red)
+                }
+                if let problem = drafts.captureProblem {
+                    Banner(text: problem, systemImage: "tray.and.arrow.down", tint: .orange)
+                }
             }
         }
         .toolbar {

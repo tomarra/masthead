@@ -240,6 +240,7 @@ Each layer uses only the layers below it. Only GitHubKit talks to the network, a
 | **EditorKit**  | TextKit 2 editor for Write and Markdown modes, attachment cards, cspell underlines.                                                  | swift-markdown     |
 | **MediaKit**   | Image import, orientation, resize, metadata strip, WebP encoding, naming.                                                            | libwebp            |
 | **PreviewKit** | HTML templates, CSS cache, `WKWebView` scheme handler.                                                                               | swift-markdown     |
+| **CaptureKit** | Hand-off from the extensions: pending captures in the App Group container, `masthead://` links. No UI, no network, no Keychain.     | Foundation only    |
 
 **Platforms and UI:** iOS, iPadOS and macOS 27, built with Xcode 27. A three-column `NavigationSplitView` (sections → list → editor plus inspector) on Mac and iPad collapses to a stack on iPhone. The app uses the standard 27-series toolbar and Liquid Glass look, with no custom chrome.
 

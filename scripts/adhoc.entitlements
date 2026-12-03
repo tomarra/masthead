@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Used by scripts/test.sh for ad-hoc signed test runs. Same as Masthead.entitlements minus
-     keychain-access-groups, which needs a provisioning profile. -->
+     keychain-access-groups and application-groups, which need a provisioning profile. Without the
+     App Group, CaptureStore.shared() is nil and the app imports nothing; tests use temporary stores. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.app-sandbox</key>
