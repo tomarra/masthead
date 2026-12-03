@@ -47,6 +47,7 @@ targets:
       - package: CaptureKit
       # The quick-note widget and Control Center control, embedded on iOS and macOS.
       - target: MastheadWidgets
+      - target: LinkShareExtension
     info:
       # Merged with the generated Info.plist; only what INFOPLIST_KEY_ settings can't express.
       path: Masthead/Info.plist
@@ -122,6 +123,45 @@ targets:
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
         LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+  # Share a URL from Safari or any app into a link post draft. Saves to the App Group only:
+  # no network entitlement, no Keychain, no GitHubKit. Sources and notes in ShareExtension/Link.
+  LinkShareExtension:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    sources: [ShareExtension/Link]
+    dependencies:
+      - package: CaptureKit
+    info:
+      path: ShareExtension/Link/Info.plist
+      properties:
+        # An extension's versions must match the app's.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+            # Safari runs LinkPreprocessing.js for the page's title and selection.
+            NSExtensionJavaScriptPreprocessingFile: LinkPreprocessing
+    entitlements:
+      path: ShareExtension/Link/LinkShareExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - group.com.tomarra.masthead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead.share-link
+        PRODUCT_NAME: LinkShareExtension
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Masthead
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
   MastheadTests:
     type: bundle.unit-test
