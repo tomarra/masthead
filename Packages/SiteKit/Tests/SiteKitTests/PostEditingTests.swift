@@ -107,6 +107,21 @@ struct PostEditingTests {
         #expect(single.serialized() == "---\ntitle: 'It''s gone'\n---\n")
     }
 
+    @Test("A time goes after the date unquoted, and changing the day keeps it")
+    func dateTime() throws {
+        var post = try Post(parsing: "---\nlayout: micro\ndate: 2026-12-03\n---\nHi\n")
+        #expect(post.time == nil)
+        post.time = PostTime(hour: 14, minute: 32, utcOffset: -21_600)
+        #expect(post.serialized() == "---\nlayout: micro\ndate: 2026-12-03 14:32:00 -0600\n---\nHi\n")
+        let reparsed = try Post(parsing: post.serialized())
+        #expect(reparsed.date == PostDate(year: 2026, month: 12, day: 3))
+        #expect(reparsed.time == PostTime(hour: 14, minute: 32, utcOffset: -21_600))
+        post.date = PostDate(year: 2026, month: 12, day: 4)
+        #expect(post.serialized() == "---\nlayout: micro\ndate: 2026-12-04 14:32:00 -0600\n---\nHi\n")
+        post.time = nil
+        #expect(post.serialized() == "---\nlayout: micro\ndate: 2026-12-04\n---\nHi\n")
+    }
+
     @Test("A new post matches the hand-written house style")
     func newPost() throws {
         var post = Post(layout: .post, body: "First paragraph.\n")

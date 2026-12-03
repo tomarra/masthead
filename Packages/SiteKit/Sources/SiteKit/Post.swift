@@ -119,13 +119,28 @@ public struct Post: Equatable, Sendable {
         set { frontMatter.setString(newValue, for: "image") }
     }
 
+    /// The calendar date. Setting a new day keeps any time already written after it.
     public var date: PostDate? {
         get { frontMatter.string("date").flatMap(PostDate.init(parsing:)) }
         set {
             // `2017-12-2` and `2017-12-02` are the same date; leave the hand-written form alone.
             if newValue == date, newValue != nil { return }
-            frontMatter.setString(newValue?.description, for: "date")
+            frontMatter.setString(newValue.map { Self.dateText($0, time) }, for: "date")
         }
+    }
+
+    /// The time written after the date, if any. Setting it needs a date to go with.
+    public var time: PostTime? {
+        get { frontMatter.string("date").flatMap(PostTime.init(parsingDate:)) }
+        set {
+            guard let date, newValue != time else { return }
+            frontMatter.setString(Self.dateText(date, newValue), for: "date")
+        }
+    }
+
+    /// `2026-12-03`, or `2026-12-03 14:32:00 -0600` with a time.
+    static func dateText(_ date: PostDate, _ time: PostTime?) -> String {
+        time.map { "\(date) \($0)" } ?? date.description
     }
 
     /// Tags, stored in the file as one space-separated string.

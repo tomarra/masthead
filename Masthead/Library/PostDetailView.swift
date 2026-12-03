@@ -120,7 +120,7 @@ struct PostInspector: View {
         Form {
             Section("Post details") {
                 LabeledContent("Type", value: typeName)
-                LabeledContent("Date", value: post.date.formattedShort)
+                LabeledContent("Date", value: post.time.map { "\(post.date.formattedShort), \($0.formattedShort)" } ?? post.date.formattedShort)
                 LabeledContent("URL slug") {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(post.slug).textSelection(.enabled)

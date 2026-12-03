@@ -128,3 +128,15 @@ extension PostDate {
         return components.date?.formatted(.dateTime.day().month(.abbreviated).year()) ?? description
     }
 }
+
+extension PostTime {
+    /// `2:32 PM`, in the post's own offset (the site's timezone).
+    var formattedShort: String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utcOffset.flatMap(TimeZone.init(secondsFromGMT:)) ?? PostDate.siteTimeZone
+        let date = calendar.date(from: DateComponents(year: 2000, month: 1, day: 1, hour: hour, minute: minute))
+        var style = Date.FormatStyle.dateTime.hour().minute()
+        style.timeZone = calendar.timeZone
+        return date?.formatted(style) ?? description
+    }
+}

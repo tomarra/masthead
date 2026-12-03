@@ -61,6 +61,29 @@ struct SlugAndPathTests {
         #expect(PostDate(parsing: "June 22") == nil)
     }
 
+    @Test("Times after a date parse in the forms Jekyll accepts and print as hh:mm:ss ±hhmm")
+    func times() {
+        #expect(PostTime(parsingDate: "2026-06-22 08:00:00 -0500") == PostTime(hour: 8, minute: 0, utcOffset: -18_000))
+        #expect(PostTime(parsingDate: "2026-06-22T21:05:09+05:30") == PostTime(hour: 21, minute: 5, second: 9, utcOffset: 19_800))
+        #expect(PostTime(parsingDate: "2026-06-22 21:05") == PostTime(hour: 21, minute: 5))
+        #expect(PostTime(parsingDate: "2026-06-22T21:05:00Z")?.utcOffset == 0)
+        #expect(PostTime(parsingDate: "2026-06-22") == nil)
+        #expect(PostTime(parsingDate: "2026-06-22 25:00") == nil)
+        #expect(PostTime(hour: 8, minute: 0, utcOffset: -18_000).description == "08:00:00 -0500")
+        #expect(PostTime(hour: 21, minute: 5, second: 9, utcOffset: 19_800).description == "21:05:09 +0530")
+        #expect(PostTime(hour: 21, minute: 5).description == "21:05:00")
+    }
+
+    @Test("A stamp is the date and time in America/Chicago, with its offset")
+    func stamp() {
+        // 2026-06-23 03:00 UTC is 10 pm on June 22 in Chicago (CDT).
+        let stamp = PostDate.stamp(now: Date(timeIntervalSince1970: 1_782_183_600))
+        #expect(stamp.date == PostDate(year: 2026, month: 6, day: 22))
+        #expect(stamp.time.description == "22:00:00 -0500")
+        // December is CST.
+        #expect(PostDate.stamp(now: Date(timeIntervalSince1970: 1_796_245_200)).time.utcOffset == -21_600)
+    }
+
     @Test("Today is computed in America/Chicago")
     func today() {
         // 2026-06-23 03:00 UTC is still June 22 in Chicago.
