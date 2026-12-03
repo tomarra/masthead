@@ -20,6 +20,11 @@ extension Drafts {
                 try? captures.remove(capture.id)
                 continue
             }
+            // Appended last time, but the capture outlived it the same way.
+            if let target = capture.appendTo, draft(target)?.appendedCaptures.contains(capture.id) == true {
+                try? captures.remove(capture.id)
+                continue
+            }
             do {
                 if let target = capture.appendTo, let draft = draft(target), !draft.isMerged {
                     try append(capture, to: draft, from: captures)
@@ -76,6 +81,7 @@ extension Drafts {
             blocks.append(PostImage.markdown(filename: name, alt: image.alt, caption: image.caption))
         }
         for block in blocks { draft.text = MarkdownEditorProxy.appendingBlock(block, to: draft.text) }
+        draft.appendedCaptures.append(capture.id)
         draft.updatedAt = now()
         try store.save(draft)
         adoptAppended(draft)

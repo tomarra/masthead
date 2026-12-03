@@ -72,6 +72,25 @@ struct AddToDraftImportTests {
         #expect(draft.body.hasSuffix("![One]({{site.baseurl}}/images/posts/Shot.webp)\n\n![Two]({{site.baseurl}}/images/posts/Shot-2.webp)\n"))
     }
 
+    @Test("A capture the app quit before removing isn't appended a second time")
+    func appendsOnce() throws {
+        let (drafts, _, store, captures) = CaptureImportTests.setup()
+        let id = try Self.existingDraft(in: drafts)
+        let capture = PendingCapture(kind: .post, body: "Day two.", images: [.init(filename: "Lake.webp", alt: "Lake")], appendTo: id)
+        try captures.save(capture, images: ["Lake.webp": Self.webp])
+        #expect(drafts.importCaptures() == [id])
+        let once = try #require(drafts.draft(id))
+        #expect(once.appendedCaptures == [capture.id])
+
+        // The draft was saved but the capture survived, as if the app quit in between.
+        try captures.save(capture, images: ["Lake.webp": Self.webp])
+        #expect(drafts.importCaptures().isEmpty)
+        #expect(drafts.draft(id)?.text == once.text)
+        #expect(drafts.draft(id)?.images == once.images)
+        #expect(captures.pending().isEmpty, "the leftover capture is cleared")
+        #expect(store.loadAll().first { $0.id == id }?.appendedCaptures == [capture.id], "saved with the draft")
+    }
+
     @Test("When the draft is gone, the photos become a new post instead")
     func fallsBackToNewPost() throws {
         let (drafts, _, _, captures) = CaptureImportTests.setup()
