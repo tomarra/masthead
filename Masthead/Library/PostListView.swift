@@ -145,14 +145,14 @@ private struct PostRow: View {
                     Image(systemName: "link").foregroundStyle(.secondary).imageScale(.small)
                 }
                 Text(post.title ?? post.slug)
-                    .font(.headline)
+                    .font(Self.titleFont)
                     .lineLimit(2)
             }
             if !post.summary.isEmpty {
                 Text(post.summary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(Self.summaryLines)
             }
             HStack(spacing: 6) {
                 Text(post.date.formattedShort)
@@ -167,9 +167,20 @@ private struct PostRow: View {
             .font(.caption)
             .foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Self.verticalPadding)
         .accessibilityElement(children: .combine)
     }
+
+    // Mac lists run denser than iOS ones (Mail, Notes): body-size titles, a one-line summary.
+    #if os(macOS)
+    private static let titleFont = Font.body.weight(.semibold)
+    private static let summaryLines = 1
+    private static let verticalPadding = 2.0
+    #else
+    private static let titleFont = Font.headline
+    private static let summaryLines = 2
+    private static let verticalPadding = 4.0
+    #endif
 }
 
 struct Banner: View {

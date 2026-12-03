@@ -87,6 +87,19 @@ extension Drafts {
         adoptAppended(draft)
     }
 
+    /// A text-only capture made inside the app (the Mac's Services menu) becomes a draft right
+    /// away and is selected; nothing goes through the App Group.
+    @discardableResult
+    func adoptText(_ capture: PendingCapture) throws -> Draft.ID {
+        precondition(capture.images.isEmpty, "images come through CaptureStore")
+        var (draft, _) = Draft.captured(capture)
+        draft.updatedAt = now()
+        try store.save(draft)
+        adoptImported(draft)
+        selection = draft.id
+        return draft.id
+    }
+
     /// Handles a `masthead://` link: opens a draft, importing captures first so a just-saved
     /// capture's id works, or starts a blank one.
     func open(_ link: MastheadLink) {

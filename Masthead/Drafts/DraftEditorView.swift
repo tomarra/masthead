@@ -143,6 +143,8 @@ struct DraftEditorView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
         .background(.bar)
+        // A hairline above, like the status bars in Mac editors.
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func canPublish(_ draft: Draft) -> Bool {

@@ -12,6 +12,8 @@ struct LinkHealthView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
     @State private var replacing: BrokenLink?
+    @State private var sortOrder = [KeyPathComparator(\BrokenLink.path)]
+    @State private var selectedLink: BrokenLink.ID?
 
     private var isCompact: Bool { sizeClass == .compact }
 
@@ -132,38 +134,71 @@ struct LinkHealthView: View {
 
     // MARK: Table (Mac and iPad)
 
+    /// A real table: sortable columns, a selection, arrow keys, and a context menu per row. It sits
+    /// in the page's scroll view, so it's as tall as its rows and doesn't scroll itself.
     private var table: some View {
-        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
-            GridRow {
-                Text("POST")
-                Text("BROKEN LINK")
-                Text("STATUS")
-                Text("ACTION")
+        let links = health.links.sorted(using: sortOrder)
+        return Table(links, selection: $selectedLink, sortOrder: $sortOrder) {
+            TableColumn("Post", value: \.path) { link in
+                postCell(link)
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.vertical, 12)
-            Divider()
-            ForEach(health.links) { link in
-                GridRow(alignment: .center) {
-                    postCell(link).frame(minWidth: 160, maxWidth: 260, alignment: .leading)
-                    Text(link.url)
-                        .font(.callout)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .help(link.detail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    StatusBadge(status: link.status)
-                    ActionCell(health: health, link: link, replace: { replacing = link })
-                }
-                .padding(.vertical, 14)
-                if link.id != health.links.last?.id { Divider() }
+            .width(min: 140, ideal: 190, max: 300)
+            TableColumn("Broken Link", value: \.url) { link in
+                Text(link.url)
+                    .font(.callout)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .help(link.detail)
+            }
+            TableColumn("Status", value: \.statusText) { link in
+                StatusBadge(status: link.status)
+            }
+            .width(min: 64, ideal: 76, max: 120)
+            TableColumn("Action") { link in
+                ActionCell(health: health, link: link, replace: { replacing = link }, compact: true)
+            }
+            .width(min: 90, ideal: 150)
+        }
+        #if os(macOS)
+        .contextMenu(forSelectionType: BrokenLink.ID.self) { ids in
+            if let link = links.first(where: { ids.contains($0.id) }) { rowMenu(link) }
+        } primaryAction: { ids in
+            // Double-click reads the post around the link.
+            if let link = links.first(where: { ids.contains($0.id) }), let post = library.index.post(for: link) {
+                library.selection = post.id
             }
         }
-        .padding(.horizontal, 20)
-        .background(.background, in: .rect(cornerRadius: 14))
+        #else
+        .contextMenu(forSelectionType: BrokenLink.ID.self) { ids in
+            if let link = links.first(where: { ids.contains($0.id) }) { rowMenu(link) }
+        }
+        #endif
+        .scrollDisabled(true)
+        .frame(height: CGFloat(links.count) * Self.rowHeight + Self.headerHeight)
+        .clipShape(.rect(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator))
+    }
+
+    // A two-line row and the header, as the Mac's table draws them.
+    private static let rowHeight: CGFloat = 41
+    private static let headerHeight: CGFloat = 30
+
+    @ViewBuilder
+    private func rowMenu(_ link: BrokenLink) -> some View {
+        if health.resolution(of: link) == nil {
+            Button("Replace…") { replacing = link }
+            Button("Unlink") { health.stage(LinkFix(link: link, action: .unlink)) }
+                .disabled(health.canUnlink(link) != true)
+            Button("Ignore") { health.stage(LinkFix(link: link, action: .ignore)) }
+            Divider()
+        }
+        if let url = URL(string: link.url) {
+            Button("Open Link", systemImage: "safari") { openURL(url) }
+        }
+        Button("Copy Link", systemImage: "doc.on.doc") { Pasteboard.copy(link.url) }
+        if let post = library.index.post(for: link) {
+            Button("Show Post", systemImage: "doc.text") { library.selection = post.id }
+        }
     }
 
     @ViewBuilder
@@ -274,6 +309,8 @@ struct ActionCell: View {
     let health: LinkHealth
     let link: BrokenLink
     let replace: () -> Void
+    /// The table's narrow column: one Fix menu instead of three buttons.
+    var compact = false
 
     var body: some View {
         switch health.resolution(of: link) {
@@ -287,6 +324,16 @@ struct ActionCell: View {
             }
         case .committed(let fix):
             ResolvedBadge(text: "\(fix?.pastTense ?? "Fixed") · in PR")
+        case nil where compact:
+            Menu("Fix") {
+                Button("Replace…", action: replace)
+                Button("Unlink") { health.stage(LinkFix(link: link, action: .unlink)) }
+                    .disabled(health.canUnlink(link) != true)
+                Button("Ignore") { health.stage(LinkFix(link: link, action: .ignore)) }
+            }
+            .fixedSize()
+            .help("Replace, unlink or ignore this link")
+            .disabled(health.isWorking || health.status?.isMerged == true)
         case nil:
             HStack(spacing: 8) {
                 Button("Replace…", action: replace)
@@ -407,4 +454,9 @@ struct FixPullRequestCard: View {
         default: "Starts after merge"
         }
     }
+}
+
+extension BrokenLink {
+    /// "404", "Timeout" and so on, for sorting the Status column.
+    var statusText: String { status.description }
 }

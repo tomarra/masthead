@@ -60,6 +60,13 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.tomarra.masthead
             CFBundleURLSchemes: [masthead]
+        # Mac: Services › New Masthead Note turns selected text in any app into a note (AppDelegate).
+        NSServices:
+          - NSMenuItem:
+              default: New Masthead Note
+            NSMessage: newNote
+            NSPortName: Masthead
+            NSSendTypes: [public.utf8-plain-text]
     entitlements:
       path: Masthead/Masthead.entitlements
       properties:

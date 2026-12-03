@@ -28,6 +28,10 @@ private struct SplitView: View {
     /// The Site section's maintenance PR and screens.
     let site: SiteMaintenance
     @Environment(\.scenePhase) private var scenePhase
+    // Where the window was, for when it reopens: the section, the post and the draft.
+    @SceneStorage("section") private var savedSection = ""
+    @SceneStorage("post") private var savedPost = ""
+    @SceneStorage("draft") private var savedDraft = ""
     @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
@@ -116,7 +120,11 @@ private struct SplitView: View {
                 if !drafts.importCaptures().isEmpty { await drafts.syncAllDirty() }
             }
         }
+        .onChange(of: library.section) { _, section in savedSection = section.storageKey }
+        .onChange(of: library.selection) { _, id in savedPost = id ?? "" }
+        .onChange(of: drafts.selection) { _, id in savedDraft = id?.uuidString ?? "" }
         .task {
+            restoreState()
             drafts.importCaptures()
             async let drafted: Void = drafts.refresh()
             await library.refresh()
@@ -135,6 +143,14 @@ private struct SplitView: View {
             await linkHealth.refresh()
             await drafted
         }
+    }
+
+    /// Back to the section, post and draft the window last showed, unless a link already chose.
+    private func restoreState() {
+        guard library.section == .published, library.selection == nil, drafts.selection == nil else { return }
+        if let section = Library.Section(storageKey: savedSection) { library.section = section }
+        if !savedPost.isEmpty, library.index.posts.contains(where: { $0.id == savedPost }) { library.selection = savedPost }
+        if let id = UUID(uuidString: savedDraft), drafts.draft(id) != nil { drafts.selection = id }
     }
 }
 
