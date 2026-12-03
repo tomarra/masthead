@@ -28,14 +28,24 @@ mkdir -p "$logs"
 signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS="$root/scripts/adhoc.entitlements")
 
 # GitHub's cleanup after a cancelled job can miss xcodebuild, which then keeps using the
-# simulator. The runner does one job at a time, so any xcodebuild still here is left over.
-if [[ -n ${CI:-} ]] && pkill -x xcodebuild; then
+# simulator. The runner does one job at a time, so an xcodebuild still writing to this
+# runner's DerivedData is left over. Only those: the Mac mini also runs local builds.
+leftover_runs() {
+    local pid
+    for pid in $(pgrep -x xcodebuild); do
+        [[ $(ps -o args= -p $pid 2> /dev/null) == *"-derivedDataPath $derived/"* ]] && print $pid
+    done
+    return 0
+}
+if [[ -n ${CI:-} ]] && pids=($(leftover_runs)) && (( $#pids )); then
     print "Stopped a test run left behind by a cancelled job."
+    kill $pids 2> /dev/null || true
     for _ in {1..10}; do
-        pgrep -x xcodebuild > /dev/null || break
+        pids=($(leftover_runs))
+        (( $#pids )) || break
         sleep 1
     done
-    pkill -9 -x xcodebuild || true
+    (( $#pids )) && kill -9 $pids 2> /dev/null || true
 fi
 
 run() {  # label, log name, command...
