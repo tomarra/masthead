@@ -18,11 +18,12 @@ struct RootView: View {
     @Environment(Session.self) private var session
     /// One library per sign-in, so a new token never talks through the old client.
     @State private var library: Library?
+    @State private var drafts: Drafts?
 
     var body: some View {
         #if DEBUG
         if let demo = demoLibrary {
-            MainView(library: demo)
+            MainView(library: demo, drafts: demoDrafts)
         } else {
             signInFlow
         }
@@ -33,6 +34,7 @@ struct RootView: View {
 
     #if DEBUG
     @State private var demoLibrary = DemoMode.library()
+    @State private var demoDrafts = DemoMode.drafts()
     #endif
 
     @ViewBuilder
@@ -42,11 +44,14 @@ struct RootView: View {
             ProgressView()
         case .signedOut:
             SignInView()
-                .onAppear { library = nil }
+                .onAppear {
+                    library = nil
+                    drafts = nil
+                }
         case .signedIn:
             Group {
-                if let library {
-                    MainView(library: library)
+                if let library, let drafts {
+                    MainView(library: library, drafts: drafts)
                 } else {
                     ProgressView()
                 }
@@ -54,6 +59,7 @@ struct RootView: View {
             .task {
                 if library == nil, let client = session.client() {
                     library = Library(source: client)
+                    drafts = Drafts(remote: client)
                 }
             }
         }

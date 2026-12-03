@@ -26,6 +26,8 @@ public enum GitHubError: Error, Equatable, Sendable {
     case staleHead(message: String)
     /// `POST /git/refs` for a branch that already exists.
     case branchExists
+    /// `POST /pulls` for a branch that already has an open pull request.
+    case pullRequestExists
     case http(status: Int, message: String)
     case graphQL(messages: [String])
     case unexpectedResponse(String)
@@ -73,6 +75,11 @@ public struct Blob: Hashable, Sendable {
 public struct Commit: Hashable, Sendable {
     public let oid: String
     public let url: URL
+
+    public init(oid: String, url: URL) {
+        self.oid = oid
+        self.url = url
+    }
 }
 
 /// One file in a `createCommitOnBranch` call.
@@ -91,15 +98,33 @@ public struct FileAddition: Hashable, Sendable {
 }
 
 public struct PullRequest: Hashable, Sendable {
+    public enum State: String, Hashable, Sendable, Codable {
+        case open, closed, merged
+    }
+
     public let number: Int
     /// GraphQL id, needed for `markPullRequestReadyForReview` and auto-merge.
     public let nodeID: String
     public let htmlURL: URL
     public let title: String
+    public let state: State
     public let isDraft: Bool
     public let headRef: String
     public let headSHA: String
     public let baseRef: String
+
+    public init(number: Int, nodeID: String, htmlURL: URL, title: String, state: State = .open, isDraft: Bool,
+                headRef: String, headSHA: String, baseRef: String) {
+        self.number = number
+        self.nodeID = nodeID
+        self.htmlURL = htmlURL
+        self.title = title
+        self.state = state
+        self.isDraft = isDraft
+        self.headRef = headRef
+        self.headSHA = headSHA
+        self.baseRef = baseRef
+    }
 }
 
 /// What the signed-in token can do on the site repo.

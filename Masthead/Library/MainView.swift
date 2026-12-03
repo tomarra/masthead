@@ -6,17 +6,36 @@ import SyncEngine
 struct MainView: View {
     @Environment(Session.self) private var session
     @State var library: Library
+    @State var drafts: Drafts
+    @Environment(\.scenePhase) private var scenePhase
     @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(library: library)
+            SidebarView(library: library, drafts: drafts)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } content: {
-            PostListView(library: library)
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+            Group {
+                if library.section == .drafts {
+                    DraftListView(drafts: drafts)
+                } else {
+                    PostListView(library: library, drafts: drafts)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 280, ideal: 340)
         } detail: {
-            if let post = library.selectedPost {
+            if library.section == .drafts {
+                if let id = drafts.selectedDraft?.id {
+                    DraftEditorView(library: library, drafts: drafts, id: id)
+                        .id(id)
+                } else {
+                    ContentUnavailableView {
+                        Label("No Draft Selected", systemImage: "square.and.pencil")
+                    } actions: {
+                        Button("New Post") { drafts.create(.post) }
+                    }
+                }
+            } else if let post = library.selectedPost {
                 PostDetailView(library: library, post: post)
                     .id(post.id)
             } else {
@@ -29,15 +48,35 @@ struct MainView: View {
         .onChange(of: library.selection) { _, selection in
             if selection != nil, columns == .all { columns = .doubleColumn }
         }
+        .onChange(of: drafts.selection) { _, selection in
+            if selection != nil, columns == .all { columns = .doubleColumn }
+        }
         #endif
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background, .inactive:
+                Task { await drafts.syncAllDirty() }
+            case .active:
+                Task { await drafts.refresh() }
+            @unknown default:
+                break
+            }
+        }
         .task {
+            async let drafted: Void = drafts.refresh()
             await library.refresh()
             #if DEBUG
             if let slug = DemoMode.openSlug {
                 library.selection = library.index.posts.first { $0.slug == slug }?.id
             }
+            if let slug = DemoMode.draftSlug, let post = library.index.posts.first(where: { $0.slug == slug }),
+               let text = try? await library.text(of: post) {
+                library.section = .drafts
+                drafts.setText(text, for: drafts.create(.post))
+            }
             #endif
             await library.refreshStyles()
+            await drafted
         }
     }
 }
@@ -45,15 +84,15 @@ struct MainView: View {
 struct SidebarView: View {
     @Environment(Session.self) private var session
     @Bindable var library: Library
+    let drafts: Drafts
     @State private var showsAllTags = false
 
     var body: some View {
         List(selection: sectionBinding) {
             Section("Writing") {
                 Label("Drafts", systemImage: "square.and.pencil")
-                    .badge(Text("M2"))
-                    .foregroundStyle(.secondary)
-                    .selectionDisabled()
+                    .badge(drafts.drafts.count)
+                    .tag(Library.Section.drafts)
                 Label("Published", systemImage: "globe")
                     .badge(library.index.posts.count)
                     .tag(Library.Section.published)

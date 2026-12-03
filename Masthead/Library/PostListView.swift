@@ -5,6 +5,7 @@ import SyncEngine
 struct PostListView: View {
     @Environment(Session.self) private var session
     @Bindable var library: Library
+    let drafts: Drafts
 
     var body: some View {
         let posts = library.visiblePosts
@@ -30,6 +31,9 @@ struct PostListView: View {
         .safeAreaInset(edge: .top, spacing: 0) { banners }
         .toolbar {
             ToolbarItem {
+                NewDraftMenu(drafts: drafts) { library.section = .drafts }
+            }
+            ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await library.refresh() }
                 }
@@ -41,6 +45,7 @@ struct PostListView: View {
 
     private var title: String {
         switch library.section {
+        case .drafts: "Drafts"
         case .published: "Published"
         case .kind(.posts): "Posts"
         case .kind(.links): "Links"

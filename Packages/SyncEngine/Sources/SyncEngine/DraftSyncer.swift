@@ -1,0 +1,299 @@
+import Foundation
+import GitHubKit
+import SiteKit
+
+/// The GitHub calls drafts need. `GitHubClient` in the app; a fake in tests.
+public protocol DraftRemote: Sendable {
+    func branchHead(_ branch: String) async throws -> String
+    func createBranch(_ branch: String, from sha: String) async throws -> String
+    func commit(to branch: String, expectedHeadOid: String, headline: String, body: String?,
+                additions: [FileAddition], deletions: [String]) async throws -> Commit
+    func openPullRequest(title: String, head: String, base: String, body: String?, draft: Bool) async throws -> PullRequest
+    func updatePullRequest(number: Int, title: String) async throws -> PullRequest
+    func closePullRequest(number: Int) async throws -> PullRequest
+    func deleteBranch(_ branch: String) async throws
+    func openPullRequests(base: String) async throws -> [PullRequest]
+    func pullRequest(number: Int) async throws -> PullRequest
+    func pullRequestFiles(number: Int) async throws -> [String]
+    func blob(ref: String, path: String) async throws -> Blob?
+}
+
+extension GitHubClient: DraftRemote {}
+
+/// Turns drafts into branches, commits and draft PRs, and brings in changes made on other devices.
+///
+/// `sync` never throws: a failure is recorded on the returned draft, along with whatever steps
+/// succeeded first (a created branch, a landed commit), so nothing is repeated next time.
+public struct DraftSyncer: Sendable {
+    let remote: any DraftRemote
+    let base: String
+    let now: @Sendable () -> Date
+
+    public init(remote: any DraftRemote, base: String = Site.defaultBranch, now: @escaping @Sendable () -> Date = { .now }) {
+        self.remote = remote
+        self.base = base
+        self.now = now
+    }
+
+    static let pullRequestBody = "Drafted in Masthead."
+    /// Branch names to try when `post/<date>-<slug>` is taken: `-2` … `-9`.
+    static let branchAttempts = 9
+
+    // MARK: Sync
+
+    /// Creates the branch on first sync, commits when there's something new, opens or renames the draft PR.
+    public func sync(_ draft: Draft) async -> Draft {
+        var draft = draft
+        guard draft.conflict == nil, draft.syncBlocker == nil else { return draft }
+        do {
+            if draft.remote == nil {
+                draft.remote = try await createBranch(for: draft)
+            }
+            if draft.isDirty {
+                try await commit(&draft)
+            }
+            try await ensurePullRequest(&draft)
+            draft.syncedAt = now()
+            draft.syncError = nil
+        } catch GitHubError.staleHead {
+            do {
+                try await loadConflict(into: &draft)
+            } catch {
+                draft.syncError = Self.describe(error)
+            }
+        } catch {
+            draft.syncError = Self.describe(error)
+        }
+        return draft
+    }
+
+    private func createBranch(for draft: Draft) async throws -> Draft.Remote {
+        let head = try await remote.branchHead(base)
+        let name = draft.path.newPostBranch
+        for attempt in 1...Self.branchAttempts {
+            let branch = attempt == 1 ? name : "\(name)-\(attempt)"
+            do {
+                _ = try await remote.createBranch(branch, from: head)
+                return Draft.Remote(branch: branch, headOid: head)
+            } catch GitHubError.branchExists {
+                continue
+            }
+        }
+        throw GitHubError.branchExists
+    }
+
+    private func commit(_ draft: inout Draft) async throws {
+        guard var state = draft.remote else { return }
+        let path = draft.path
+        let deletions = state.path.flatMap { $0 == path.repoPath ? nil : [$0] } ?? []
+        let headline = switch (state.path, deletions.isEmpty) {
+        case (nil, _): "Add \(path.filename)"
+        case (_, true): "Update \(path.filename)"
+        case (_, false): "Rename to \(path.filename)"
+        }
+        let text = draft.text
+        let commit = try await remote.commit(
+            to: state.branch, expectedHeadOid: state.headOid, headline: headline, body: nil,
+            additions: [FileAddition(path: path.repoPath, text: text)], deletions: deletions
+        )
+        state.headOid = commit.oid
+        state.path = path.repoPath
+        draft.remote = state
+        draft.syncedText = text
+    }
+
+    private func ensurePullRequest(_ draft: inout Draft) async throws {
+        guard var state = draft.remote, state.path != nil else { return }
+        let title = draft.pullRequestTitle
+        if let pr = state.pullRequest {
+            guard pr.title != title else { return }
+            state.pullRequest = .init(try await remote.updatePullRequest(number: pr.number, title: title))
+        } else {
+            let pr: PullRequest
+            do {
+                pr = try await remote.openPullRequest(title: title, head: state.branch, base: base, body: Self.pullRequestBody, draft: true)
+            } catch GitHubError.pullRequestExists {
+                // Opened by an earlier sync whose response never arrived.
+                guard let existing = try await remote.openPullRequests(base: base).first(where: { $0.headRef == state.branch }) else {
+                    throw GitHubError.pullRequestExists
+                }
+                pr = existing
+            }
+            state.pullRequest = .init(pr)
+            if pr.title != title {
+                state.pullRequest = .init(try await remote.updatePullRequest(number: pr.number, title: title))
+            }
+        }
+        draft.remote = state
+    }
+
+    /// The branch moved under us. If GitHub already has exactly this text, just catch up; otherwise
+    /// keep GitHub's version beside ours for the compare view.
+    private func loadConflict(into draft: inout Draft) async throws {
+        guard var state = draft.remote else { return }
+        let head = try await remote.branchHead(state.branch)
+        let path = try await postPath(onBranch: state, head: head)
+        let theirs = try await remote.blob(ref: head, path: path)?.text ?? ""
+        if theirs == draft.text, path == draft.path.repoPath {
+            state.headOid = head
+            state.path = path
+            draft.remote = state
+            draft.syncedText = theirs
+            draft.syncError = nil
+            draft.syncedAt = now()
+        } else {
+            draft.conflict = Draft.Conflict(text: theirs, headOid: head, path: path)
+        }
+    }
+
+    // MARK: Conflicts
+
+    /// Overwrite GitHub's version with this device's on the next sync.
+    public static func keepMine(_ draft: Draft) -> Draft {
+        guard let conflict = draft.conflict, var state = draft.remote else { return draft }
+        var draft = draft
+        state.headOid = conflict.headOid
+        state.path = conflict.path
+        draft.remote = state
+        draft.syncedText = conflict.text
+        draft.conflict = nil
+        draft.syncError = nil
+        return draft
+    }
+
+    /// Drop this device's edits and take GitHub's version.
+    public static func useTheirs(_ draft: Draft, now: Date = .now) -> Draft {
+        guard let conflict = draft.conflict else { return draft }
+        var draft = draft
+        draft.adopt(text: conflict.text, headOid: conflict.headOid, path: conflict.path)
+        draft.updatedAt = now
+        draft.syncError = nil
+        return draft
+    }
+
+    // MARK: Other devices
+
+    public enum Removal: Hashable, Sendable {
+        /// The PR merged: the post is published.
+        case merged
+        /// The PR was closed without merging, from another device or the web.
+        case closed
+    }
+
+    public struct Reconciliation: Sendable {
+        /// Drafts that changed: newer text from GitHub, or a PR opened elsewhere.
+        public var updated: [Draft] = []
+        /// Drafts whose PR is no longer open.
+        public var removed: [Draft.ID: Removal] = [:]
+        /// Draft PRs opened on another device that this one hadn't seen.
+        public var adopted: [Draft] = []
+    }
+
+    /// Compares local drafts with the open `post/` PRs on GitHub.
+    ///
+    /// A draft with no local edits takes GitHub's newer text. One with local edits is left alone, so
+    /// its next sync hits the stale head and shows the compare view. A closed PR removes the draft
+    /// unless it has unsynced edits, which become a fresh local draft instead of being lost.
+    public func reconcile(_ drafts: [Draft]) async throws -> Reconciliation {
+        let open = try await remote.openPullRequests(base: base).filter { $0.headRef.hasPrefix("post/") }
+        let byBranch = Dictionary(open.map { ($0.headRef, $0) }, uniquingKeysWith: { a, _ in a })
+        var result = Reconciliation()
+
+        for draft in drafts {
+            guard let state = draft.remote else { continue }
+            if let pr = byBranch[state.branch] {
+                var updated = draft
+                if state.pullRequest?.number != pr.number || state.pullRequest?.title != pr.title {
+                    updated.remote?.pullRequest = .init(pr)
+                }
+                if pr.headSHA != state.headOid, !draft.isDirty, draft.conflict == nil {
+                    let path = try await postPath(onBranch: state, head: pr.headSHA, pullRequest: pr.number)
+                    if let text = try await remote.blob(ref: pr.headSHA, path: path)?.text {
+                        updated.adopt(text: text, headOid: pr.headSHA, path: path)
+                        updated.updatedAt = now()
+                    }
+                }
+                if updated != draft { result.updated.append(updated) }
+            } else if let number = state.pullRequest?.number {
+                let pr = try await remote.pullRequest(number: number)
+                switch pr.state {
+                case .open:
+                    continue  // retargeted away from main; leave it be
+                case .merged:
+                    result.removed[draft.id] = .merged
+                case .closed where draft.isDirty:
+                    var local = draft
+                    local.remote = nil
+                    local.syncedText = nil
+                    local.syncedAt = nil
+                    local.conflict = nil
+                    result.updated.append(local)
+                case .closed:
+                    result.removed[draft.id] = .closed
+                }
+            }
+        }
+
+        let known = Set(drafts.compactMap(\.remote?.branch))
+        for pr in open where !known.contains(pr.headRef) {
+            let state = Draft.Remote(branch: pr.headRef, headOid: pr.headSHA, pullRequest: .init(pr))
+            guard let path = try? await postPath(onBranch: state, head: pr.headSHA, pullRequest: pr.number),
+                  let text = try await remote.blob(ref: pr.headSHA, path: path)?.text
+            else { continue }
+            var draft = Draft(text: text, createdAt: now(), remote: state)
+            draft.adopt(text: text, headOid: pr.headSHA, path: path)
+            draft.syncedAt = now()
+            result.adopted.append(draft)
+        }
+        return result
+    }
+
+    /// Closes the draft's PR and deletes its branch, for a draft the user discards.
+    public func discard(_ draft: Draft) async throws {
+        guard let state = draft.remote else { return }
+        if let pr = state.pullRequest {
+            _ = try await remote.closePullRequest(number: pr.number)
+        }
+        try await remote.deleteBranch(state.branch)
+    }
+
+    /// The post file on a branch: from the PR's file list when there is one, else where it was last seen.
+    private func postPath(onBranch state: Draft.Remote, head: String, pullRequest: Int? = nil) async throws -> String {
+        if let number = pullRequest ?? state.pullRequest?.number {
+            let files = try await remote.pullRequestFiles(number: number)
+            if let post = files.first(where: { PostPath(path: $0) != nil && $0.hasPrefix(PostPath.directory + "/") }) {
+                return post
+            }
+        }
+        guard let path = state.path else { throw GitHubError.unexpectedResponse("no post file on \(state.branch)") }
+        return path
+    }
+
+    static func describe(_ error: any Error) -> String {
+        switch error {
+        case GitHubError.unauthorized: "GitHub didn't accept the token."
+        case GitHubError.forbidden(let message): "GitHub refused: \(message)"
+        case GitHubError.rateLimited: "GitHub's rate limit was hit; syncing will try again later."
+        case GitHubError.branchExists: "Every branch name for this post is taken."
+        case GitHubError.http(let status, let message): "GitHub error \(status): \(message)"
+        case GitHubError.graphQL(let messages): messages.joined(separator: "\n")
+        case let error as URLError: "Couldn't reach GitHub: \(error.localizedDescription)"
+        default: error.localizedDescription
+        }
+    }
+}
+
+extension Draft {
+    /// Takes a version from GitHub as the current text, already synced.
+    mutating func adopt(text: String, headOid: String, path: String) {
+        self.text = text
+        syncedText = text
+        remote?.headOid = headOid
+        remote?.path = path
+        conflict = nil
+        // Follow the title unless the file's slug says otherwise.
+        let fileSlug = PostPath(path: path)?.slug
+        customSlug = nil
+        if let fileSlug, fileSlug != slug { customSlug = fileSlug }
+    }
+}

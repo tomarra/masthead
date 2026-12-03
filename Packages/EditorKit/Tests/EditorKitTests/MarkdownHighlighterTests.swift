@@ -74,6 +74,15 @@ struct MarkdownHighlighterTests {
         #expect(styled.string == Self.post)
     }
 
+    @Test("Restyling in place after an edit matches styling from scratch")
+    func restyleInPlace() {
+        let text = NSMutableAttributedString(attributedString: MarkdownStyler.style("Plain words"))
+        text.replaceCharacters(in: NSRange(location: 0, length: 0), with: "## ")
+        MarkdownStyler.apply(to: text)
+        #expect(text.string == "## Plain words")
+        #expect(text.isEqual(to: MarkdownStyler.style("## Plain words")))
+    }
+
     @Test("Every token stays inside the text", arguments: [
         "", "---\n", "---\n---\n", "**", "[a](", "```\nunterminated", "\r\n# CRLF\r\n", "🏊‍♂️ **x**",
     ])
