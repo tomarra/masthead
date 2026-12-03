@@ -60,12 +60,17 @@ run() {  # label, log name, command...
 }
 
 xcodegen generate --quiet
+# Build the app from the pinned package versions without updating them, as Xcode Cloud does,
+# so a stale Package.resolved fails here instead of in the release build.
+pins=Masthead.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+mkdir -p $pins && cp Package.resolved $pins/Package.resolved
+pinned=-disableAutomaticPackageResolution
 
 if [[ $tier != ios ]]; then
     for p in $packages; do
         run "macOS  $p" "macos-$p" swift test --package-path "Packages/$p"
     done
-    run "macOS  Masthead app" macos-app xcodebuild test -project Masthead.xcodeproj -scheme Masthead \
+    run "macOS  Masthead app" macos-app xcodebuild test $pinned -project Masthead.xcodeproj -scheme Masthead \
         -destination 'platform=macOS' -derivedDataPath "$derived/app" $signing
 fi
 
@@ -75,7 +80,7 @@ if [[ $tier != macos ]]; then
         (cd "Packages/$p" && run "iOS    $p" "ios-$p" xcodebuild test -scheme "$p" \
             -destination "id=$udid" -derivedDataPath "$derived/pkg-$p")
     done
-    run "iOS    Masthead app" ios-app xcodebuild test -project Masthead.xcodeproj -scheme Masthead \
+    run "iOS    Masthead app" ios-app xcodebuild test $pinned -project Masthead.xcodeproj -scheme Masthead \
         -destination "id=$udid" -derivedDataPath "$derived/app" $signing
 fi
 
@@ -83,12 +88,12 @@ fi
 
 # Tests build Debug only. These catch code that compiles only there, and settings that would get
 # an upload refused. Unsigned: Xcode Cloud signs the real archives.
-run "iOS    Release build" ios-release xcodebuild build -project Masthead.xcodeproj -scheme Masthead \
+run "iOS    Release build" ios-release xcodebuild build $pinned -project Masthead.xcodeproj -scheme Masthead \
     -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$derived/release" \
     CODE_SIGNING_ALLOWED=NO
 scripts/ci/check-release-app.sh "$derived/release/Build/Products/Release-iphoneos/Masthead.app"
 
-run "macOS  Release build" macos-release xcodebuild build -project Masthead.xcodeproj -scheme Masthead \
+run "macOS  Release build" macos-release xcodebuild build $pinned -project Masthead.xcodeproj -scheme Masthead \
     -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$derived/release" \
     CODE_SIGNING_ALLOWED=NO
 scripts/ci/check-release-app.sh "$derived/release/Build/Products/Release/Masthead.app"
