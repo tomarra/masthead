@@ -59,7 +59,14 @@ run() {  # label, log name, command...
         rc=0
     fi
     if (( rc == 0 )); then
-        local summary=$(grep -oE 'Test run with [0-9]+ tests?' "$log" | tail -1)
+        # One "Test run with N tests" line per test bundle; the app has more than one.
+        local counts=($(grep -oE 'Test run with [0-9]+ tests?' "$log" | grep -oE '[0-9]+'))
+        local summary=""
+        if (( $#counts == 1 )); then
+            summary="Test run with $counts[1] tests"
+        elif (( $#counts > 1 )); then
+            summary="Test run with $(( ${(j:+:)counts} )) tests (${(j: + :)counts})"
+        fi
         print "PASS  $label  $summary"
     else
         print "FAIL  $label  (log: $log)"
