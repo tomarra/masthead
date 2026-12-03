@@ -54,6 +54,7 @@ struct PostListView: View {
         case .tag(let tag): "#\(tag)"
         case .year(let year): String(year)
         case .dictionary: "Dictionary"
+        case .linkHealth: "Link health"
         }
     }
 

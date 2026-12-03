@@ -6,6 +6,7 @@ import SyncEngine
 /// Sections → posts → post, collapsing to a stack on iPhone.
 struct MainView: View {
     @Environment(Session.self) private var session
+    @Environment(LinkHealth.self) private var linkHealth
     @State var library: Library
     @State var drafts: Drafts
     /// The Site section's maintenance PR and screens.
@@ -25,11 +26,14 @@ struct MainView: View {
                     DraftListView(drafts: drafts)
                 } else if library.section == .dictionary {
                     DictionaryView(dictionary: site.dictionary)
+                } else if library.section == .linkHealth {
+                    LinkHealthView(health: linkHealth, library: library)
                 } else {
                     PostListView(library: library, drafts: drafts)
                 }
             }
-            .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+            .navigationSplitViewColumnWidth(min: library.section == .linkHealth ? 560 : 280,
+                                            ideal: library.section == .linkHealth ? 820 : 340)
         } detail: {
             if library.section == .dictionary {
                 NavigationStack {
@@ -46,6 +50,9 @@ struct MainView: View {
                         Button("New Post") { drafts.create(.post) }
                     }
                 }
+            } else if library.section == .linkHealth, library.selectedPost == nil {
+                ContentUnavailableView("No Post Selected", systemImage: "link",
+                                       description: Text("Pick a post in Link health to read it around the broken link."))
             } else if let post = library.selectedPost {
                 PostDetailView(library: library, drafts: drafts, post: post)
                     .id(post.id)
@@ -92,6 +99,7 @@ struct MainView: View {
             async let drafted: Void = drafts.refresh()
             await library.refresh()
             #if DEBUG
+            if DemoMode.startsOnLinkHealth { library.section = .linkHealth }
             if let slug = DemoMode.openSlug {
                 library.selection = library.index.posts.first { $0.slug == slug }?.id
             }
@@ -102,6 +110,7 @@ struct MainView: View {
             }
             #endif
             await library.refreshStyles()
+            await linkHealth.refresh()
             await drafted
         }
     }
@@ -109,6 +118,7 @@ struct MainView: View {
 
 struct SidebarView: View {
     @Environment(Session.self) private var session
+    @Environment(LinkHealth.self) private var linkHealth
     @Bindable var library: Library
     let drafts: Drafts
     @State private var showsAllTags = false
@@ -125,6 +135,9 @@ struct SidebarView: View {
             }
 
             Section("Site") {
+                Label("Link health", systemImage: "link.badge.plus")
+                    .badge(linkHealth.count)
+                    .tag(Library.Section.linkHealth)
                 Label("Dictionary", systemImage: "character.book.closed")
                     .tag(Library.Section.dictionary)
             }

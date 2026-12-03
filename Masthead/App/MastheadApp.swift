@@ -21,6 +21,7 @@ struct RootView: View {
     @State private var library: Library?
     @State private var drafts: Drafts?
     @State private var site: SiteMaintenance?
+    @State private var linkHealth: LinkHealth?
     /// A `masthead://` link waiting for the main view, such as one opened before sign-in finished.
     @State private var link: MastheadLink?
 
@@ -38,6 +39,7 @@ struct RootView: View {
         #if DEBUG
         if let demo = demoLibrary {
             MainView(library: demo, drafts: demoDrafts, site: demoSite, link: $link)
+                .environment(demoLinkHealth)
         } else {
             signInFlow
         }
@@ -50,6 +52,7 @@ struct RootView: View {
     @State private var demoLibrary = DemoMode.library()
     @State private var demoDrafts = DemoMode.drafts()
     @State private var demoSite = DemoMode.site()
+    @State private var demoLinkHealth = DemoMode.linkHealth()
     #endif
 
     @ViewBuilder
@@ -63,11 +66,13 @@ struct RootView: View {
                     library = nil
                     drafts = nil
                     site = nil
+                    linkHealth = nil
                 }
         case .signedIn:
             Group {
-                if let library, let drafts, let site {
+                if let library, let drafts, let site, let linkHealth {
                     MainView(library: library, drafts: drafts, site: site, link: $link)
+                        .environment(linkHealth)
                 } else {
                     ProgressView()
                 }
@@ -77,6 +82,7 @@ struct RootView: View {
                     library = Library(source: client)
                     drafts = Drafts(remote: client, captures: .shared(), draftList: .shared())
                     site = SiteMaintenance(remote: client)
+                    linkHealth = LinkHealth(remote: client)
                 }
             }
         }

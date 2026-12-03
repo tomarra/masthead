@@ -4,7 +4,7 @@ import GitHubKit
 
 /// Branches, commits and pull requests in memory, with GitHub's rules for stale heads and duplicates.
 /// Debug builds only: for tests, and for demo mode's drafts.
-public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
+public final class InMemoryGitHub: LinkHealthRemote, @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private var branches: [String: String] = [:]   // name → head oid
     private var trees: [String: [String: String]] = [:]  // oid → path → text
@@ -17,6 +17,10 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
     private var deploys: [String: [WorkflowRun]] = [:]  // merge sha → runs
     private var autoMerge: Set<Int> = []
     private var mergeCommits: [Int: String] = [:]
+    private var bodies: [Int: String] = [:]  // PR number → body
+    private var issueList: [GitHubIssue] = []
+    /// Workflow files dispatched, in order.
+    public private(set) var dispatched: [String] = []
     /// Thrown by the next call whose name starts with the key, then cleared.
     public var failures: [String: any Error] = [:]
 
@@ -71,6 +75,16 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         }
     }
 
+    /// An issue, such as the link checker's report, as GitHub Actions would open it.
+    public func addIssue(_ issue: GitHubIssue) {
+        lock.withLock { issueList.append(issue) }
+    }
+
+    public func issue(_ number: Int) -> GitHubIssue? { lock.withLock { issueList.first { $0.number == number } } }
+
+    /// A PR's description, as opened.
+    public func body(ofPullRequest number: Int) -> String? { lock.withLock { bodies[number] } }
+
     /// Opens a PR as if from another device.
     public func openPR(title: String, head: String) -> PullRequest {
         lock.withLock { makePR(title: title, head: head) }
@@ -123,7 +137,9 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         try record("openPullRequest \(title)")
         return try lock.withLock {
             if prs.values.contains(where: { $0.headRef == head && $0.state == .open }) { throw GitHubError.pullRequestExists }
-            return makePR(title: title, head: head, draft: draft)
+            let pr = makePR(title: title, head: head, draft: draft)
+            bodies[pr.number] = body
+            return pr
         }
     }
 
@@ -227,6 +243,21 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         return lock.withLock { deploys[headSHA] ?? [] }
     }
 
+    public func issues(labels: [String], state: GitHubIssue.State) async throws -> [GitHubIssue] {
+        try record("issues \(labels.joined(separator: ","))")
+        return lock.withLock {
+            issueList.filter { issue in
+                Set(labels).isSubset(of: issue.labels) && (state == .all || issue.state == state)
+            }
+            .sorted { $0.createdAt > $1.createdAt }
+        }
+    }
+
+    public func dispatchWorkflow(_ workflowFile: String, ref: String) async throws {
+        try record("dispatchWorkflow \(workflowFile) \(ref)")
+        lock.withLock { dispatched.append(workflowFile) }
+    }
+
     // MARK: Private (call with the lock held)
 
     /// Squash-merges: main takes the branch's tree, and the branch is deleted.
@@ -238,6 +269,13 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         mergeCommits[pr.number] = oid
         autoMerge.remove(pr.number)
         update(pr.number) { $0.state = .merged; $0.headSHA = head }
+        // GitHub closes the issues a merged PR's description says it closes.
+        let closed = Set((bodies[pr.number] ?? "").matches(of: /(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)/).compactMap { Int($0.output.1) })
+        issueList = issueList.map { issue in
+            guard closed.contains(issue.number) else { return issue }
+            return GitHubIssue(number: issue.number, nodeID: issue.nodeID, title: issue.title, state: .closed, htmlURL: issue.htmlURL,
+                         body: issue.body, createdAt: issue.createdAt, updatedAt: issue.updatedAt, labels: issue.labels)
+        }
         return oid
     }
 

@@ -13,6 +13,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "SyncEngine", dependencies: ["SiteKit", "GitHubKit"]),
-        .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
+        .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"], resources: [.copy("Fixtures")]),
     ]
 )
