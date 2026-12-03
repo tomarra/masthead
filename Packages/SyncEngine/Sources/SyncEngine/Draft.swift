@@ -33,6 +33,9 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public var editing: Origin?
     /// Set once Publish was tapped.
     public var publishing: Publishing?
+    /// Ids of "Add to draft …" captures already appended, so one the app quit before removing
+    /// isn't appended a second time.
+    public var appendedCaptures: [UUID] = []
 
     /// A published post being edited. Its path, and so its permalink, never changes.
     public struct Origin: Codable, Hashable, Sendable {
@@ -122,7 +125,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, text, customSlug, createdAt, updatedAt, remote, syncedText, syncedAt, conflict, syncError, images, syncedImages
-        case editing, publishing
+        case editing, publishing, appendedCaptures
     }
 
     /// Drafts saved before images existed have no image keys.
@@ -142,6 +145,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         syncedImages = try c.decodeIfPresent([String].self, forKey: .syncedImages) ?? []
         editing = try c.decodeIfPresent(Origin.self, forKey: .editing)
         publishing = try c.decodeIfPresent(Publishing.self, forKey: .publishing)
+        appendedCaptures = try c.decodeIfPresent([UUID].self, forKey: .appendedCaptures) ?? []
     }
 
     /// A draft that edits a published post, starting from its text on `main`.
