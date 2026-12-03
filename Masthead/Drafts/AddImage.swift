@@ -74,10 +74,14 @@ struct AddImageMenu: View {
 
     var body: some View {
         Menu {
-            PhotosPicker(selection: $images.photo, matching: .images, photoLibrary: .shared()) {
-                Label("Photo Library…", systemImage: "photo.on.rectangle")
-            }
+            #if os(macOS)
+            // Files first on the Mac, where screenshots and exports live; dragging onto the text works too.
             Button("Choose File…", systemImage: "folder") { images.importsFile = true }
+            photoPicker
+            #else
+            photoPicker
+            Button("Choose File…", systemImage: "folder") { images.importsFile = true }
+            #endif
         } label: {
             if images.isProcessing {
                 ProgressView().controlSize(.small)
@@ -86,7 +90,13 @@ struct AddImageMenu: View {
             }
         }
         .disabled(images.isProcessing)
-        .help("Add a photo or screenshot (⇧⌘I); it's converted to WebP with location and camera data removed")
+        .help("Add a photo or screenshot (⇧⌘I), or drop one on the text; it's converted to WebP with location and camera data removed")
+    }
+
+    private var photoPicker: some View {
+        PhotosPicker(selection: $images.photo, matching: .images, photoLibrary: .shared()) {
+            Label("Photo Library…", systemImage: "photo.on.rectangle")
+        }
     }
 }
 
@@ -145,6 +155,9 @@ struct ImageDetailsSheet: View {
     @State private var inserted = false
 
     var body: some View {
+        #if os(macOS)
+        macBody
+        #else
         NavigationStack {
             Form {
                 Section {
@@ -182,10 +195,48 @@ struct ImageDetailsSheet: View {
         .onDisappear {
             if !inserted { drafts.discardImage(image.filename, from: id) }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 440)
         #endif
     }
+
+    #if os(macOS)
+    /// The Mac's sheet: the picture beside its fields, Cancel and Insert at the bottom right.
+    private var macBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Add Image").font(.headline)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 6) {
+                    Thumbnail(url: image.fileURL)
+                        .frame(width: 200, height: 160)
+                        .clipShape(.rect(cornerRadius: 6))
+                    Text(image.filename).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).frame(width: 200)
+                }
+                Form {
+                    TextField("Alt text:", text: $alt, prompt: Text("Describe the image for screen readers"), axis: .vertical)
+                        .lineLimit(2...4)
+                    TextField("Caption:", text: $caption, prompt: Text("Optional, shown under the image"), axis: .vertical)
+                        .lineLimit(1...3)
+                    if drafts.draft(id)?.layout == .post {
+                        Toggle("Use as the cover image", isOn: $isCover)
+                    }
+                }
+                .formStyle(.columns)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Insert") { insert() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 600)
+        .onDisappear {
+            if !inserted { drafts.discardImage(image.filename, from: id) }
+        }
+    }
+    #endif
 
     private func insert() {
         inserted = true

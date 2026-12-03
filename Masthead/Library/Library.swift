@@ -105,6 +105,39 @@ final class Library {
     }
 }
 
+extension Library.Section {
+    /// A string for `@SceneStorage`, so a window reopens where it was.
+    var storageKey: String {
+        switch self {
+        case .drafts: "drafts"
+        case .published: "published"
+        case .dictionary: "dictionary"
+        case .linkHealth: "linkHealth"
+        case .kind(let kind): "kind:\(kind.rawValue)"
+        case .tag(let tag): "tag:\(tag)"
+        case .year(let year): "year:\(year)"
+        }
+    }
+
+    init?(storageKey: String) {
+        switch storageKey {
+        case "drafts": self = .drafts
+        case "published": self = .published
+        case "dictionary": self = .dictionary
+        case "linkHealth": self = .linkHealth
+        default:
+            let parts = storageKey.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return nil }
+            switch parts[0] {
+            case "kind": guard let kind = PostFilter.Kind(rawValue: parts[1]) else { return nil }; self = .kind(kind)
+            case "tag": self = .tag(parts[1])
+            case "year": guard let year = Int(parts[1]) else { return nil }; self = .year(year)
+            default: return nil
+            }
+        }
+    }
+}
+
 /// The post list's order.
 enum PostSort: String, CaseIterable, Identifiable {
     case newest, oldest, title, readTime

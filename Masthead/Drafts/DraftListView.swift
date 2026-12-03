@@ -193,7 +193,7 @@ private struct DraftRow: View {
                     Image(systemName: "text.bubble").foregroundStyle(.secondary).imageScale(.small)
                 }
                 Text(draft.displayTitle ?? (draft.layout == .micro ? "Empty note" : "Untitled"))
-                    .font(draft.layout == .micro ? .body : .headline)
+                    .font(draft.layout == .micro ? .body : Self.titleFont)
                     .foregroundStyle(draft.displayTitle == nil ? .secondary : .primary)
                     .lineLimit(2)
             }
@@ -207,9 +207,17 @@ private struct DraftRow: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Self.verticalPadding)
         .accessibilityElement(children: .combine)
     }
+
+    #if os(macOS)
+    private static let titleFont = Font.body.weight(.semibold)
+    private static let verticalPadding = 2.0
+    #else
+    private static let titleFont = Font.headline
+    private static let verticalPadding = 4.0
+    #endif
 
     private var subtitle: String {
         let kind: String = if draft.isEdit { "Edit" } else {

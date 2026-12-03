@@ -84,6 +84,19 @@ struct LibraryTests {
         #expect(make().sort == .readTime)
     }
 
+    @Test("A window's section survives as a string", arguments: [
+        Library.Section.drafts, .published, .dictionary, .linkHealth, .kind(.links), .tag("swift:ui"), .year(2011),
+    ])
+    func sectionStorage(_ section: Library.Section) {
+        #expect(Library.Section(storageKey: section.storageKey) == section)
+    }
+
+    @Test func unknownStoredSectionsAreIgnored() {
+        #expect(Library.Section(storageKey: "") == nil)
+        #expect(Library.Section(storageKey: "kind:poems") == nil)
+        #expect(Library.Section(storageKey: "year:later") == nil)
+    }
+
     @Test("Without the network, styles fall back instead of failing")
     func stylesOffline() async throws {
         let (library, _) = try Self.library(Self.files)
