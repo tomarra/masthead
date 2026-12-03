@@ -1,0 +1,239 @@
+import Foundation
+import GitHubKit
+import SiteKit
+import Testing
+@testable import SyncEngine
+
+struct AlwaysLive: LiveCheck {
+    let live: Bool
+    func isLive(_ url: URL) async -> Bool { live }
+}
+
+@Suite("Publishing: checks, merge, deploy")
+struct PublishTests {
+    static let now = DraftSyncTests.now
+    static let today = DraftSyncTests.today
+    static let cspell = "{\n  \"words\": [\n    \"alpha\",\n    \"zulu\"\n  ]\n}\n"
+
+    func publisher(_ github: InMemoryGitHub, live: Bool = true) -> Publisher {
+        Publisher(remote: github, live: AlwaysLive(live: live), now: { Self.now })
+    }
+
+    /// A synced draft with its draft PR, dated `date`.
+    func synced(_ github: InMemoryGitHub, date: PostDate = DraftSyncTests.today) async -> Draft {
+        var draft = DraftSyncTests().draft(title: "Race Day", body: "Ran the race.")
+        var post = draft.post!
+        post.date = date
+        draft.text = post.serialized()
+        return await DraftSyncer(remote: github, now: { Self.now }).sync(draft)
+    }
+
+    static func run(_ id: Int, _ name: String, _ outcome: RunOutcome, notes: Int = 0) -> CheckRun {
+        CheckRun(id: id, name: name, outcome: outcome, startedAt: Date(timeIntervalSince1970: 0),
+                 completedAt: outcome == .pending ? nil : Date(timeIntervalSince1970: 41), annotationCount: notes)
+    }
+
+    @Test("Status before Publish: a draft PR, required checks first, CodeQL hidden unless it fails")
+    func drafting() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        let head = try #require(draft.remote?.headOid)
+        github.setChecks([Self.run(1, "CodeQL", .success), Self.run(2, "Validate Spelling", .pending),
+                          Self.run(3, "Validate PR Title", .success), Self.run(4, "Validate Build", .success)], on: head)
+        let status = try #require(try await publisher(github).status(of: draft))
+        #expect(status.stage == .drafting)
+        #expect(status.checks.map(\.name) == ["Validate PR Title", "Validate Build", "Validate Spelling"])
+        #expect(status.checks.first?.duration == 41)
+    }
+
+    @Test("cspell's words in this post are listed once each with their lines; other files' words are not")
+    func spelling() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        let head = try #require(draft.remote?.headOid), path = try #require(draft.remote?.path)
+        github.setChecks([Self.run(7, "Validate Spelling", .failure, notes: 4), Self.run(8, "Validate Build", .success)], on: head,
+                         annotations: [7: [
+                            CheckAnnotation(path: ".github", line: 32, level: "failure", message: "3 spelling issues found in 2 of the 97 files checked."),
+                            CheckAnnotation(path: path, line: 12, column: 4, level: "warning", message: "Unknown word (Nittany)"),
+                            CheckAnnotation(path: path, line: 9, column: 1, level: "warning", message: "Unknown word (Nittany)"),
+                            CheckAnnotation(path: "_posts/2020-01-01-Old.md", line: 3, level: "warning", message: "Unknown word (Elsewhere)"),
+                         ]])
+        let status = try #require(try await publisher(github).status(of: draft))
+        #expect(status.stage == .checksFailing)
+        #expect(status.spelling.map(\.issue.word) == ["Nittany"])
+        #expect(status.spelling.first?.lines == [9, 12])
+    }
+
+    @Test("Publish stamps today, renames the file, marks the PR ready, and queues auto-merge while checks run")
+    func publishQueuesAutoMerge() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github, date: PostDate(year: 2026, month: 11, day: 20))
+        #expect(draft.remote?.path == "_posts/2026-11-20-Race-Day.md")
+
+        let published = await publisher(github).publish(draft, keepDate: false, mergeWhenGreen: true)
+        #expect(published.syncError == nil)
+        #expect(published.date == Self.today)
+        let path = "_posts/\(Self.today)-Race-Day.md"
+        #expect(published.remote?.path == path)
+        let branch = try #require(published.remote?.branch)
+        #expect(github.files(on: branch)[path] != nil)
+        #expect(github.files(on: branch)["_posts/2026-11-20-Race-Day.md"] == nil)
+        let pr = try #require(github.pull(101))
+        #expect(!pr.isDraft)
+        #expect(pr.autoMergeEnabled)
+        #expect(github.calls.contains("enableAutoMerge PR_101 feat: Race Day (#101)"))
+        #expect(published.publishing?.mergeWhenGreen == true)
+
+        // Checks pass, GitHub merges, the deploy runs, the page answers.
+        let head = try #require(published.remote?.headOid)
+        github.setChecks(Publisher.requiredChecks.enumerated().map { Self.run($0.offset, $0.element, .success) }, on: head)
+        #expect(try await publisher(github).status(of: published)?.stage == .readyToMerge)
+        let mergeSHA = try #require(github.fireAutoMerge(101))
+        var status = try #require(try await publisher(github).status(of: published))
+        #expect(status.stage == .merged)
+        let noted = Publisher.noteMerge(status, on: published)
+        #expect(noted.publishing?.mergeCommitSHA == mergeSHA)
+        #expect(github.files(on: "main")[path] != nil)
+
+        let run = WorkflowRun(id: 1, headSHA: mergeSHA, outcome: .pending, htmlURL: URL(string: "https://github.com/run/1")!)
+        github.setDeploys([run], for: mergeSHA)
+        #expect(try await publisher(github).status(of: noted)?.stage == .deploying)
+        github.setDeploys([WorkflowRun(id: 1, headSHA: mergeSHA, outcome: .success, htmlURL: run.htmlURL)], for: mergeSHA)
+        #expect(try await publisher(github, live: false).status(of: noted)?.stage == .deploying)
+        status = try #require(try await publisher(github).status(of: noted))
+        #expect(status.stage == .live)
+        #expect(status.isLive)
+    }
+
+    @Test("With checks already green, merge when green merges right away")
+    func greenMergesNow() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        github.setChecks(Publisher.requiredChecks.enumerated().map { Self.run($0.offset, $0.element, .success) }, on: draft.remote!.headOid)
+        let published = await publisher(github).publish(draft, keepDate: false, mergeWhenGreen: true)
+        #expect(published.syncError == nil)
+        #expect(github.pull(101)?.state == .merged)
+        #expect(published.publishing?.mergeCommitSHA == github.head("main"))
+        #expect(github.calls.contains("mergePullRequest 101 feat: Race Day (#101)"))
+        // Discarding a merged draft touches nothing on GitHub.
+        let before = github.calls.count
+        try await DraftSyncer(remote: github).discard(published)
+        #expect(github.calls.count == before)
+    }
+
+    @Test("Keep original date leaves the file where it is; without merge when green nothing merges")
+    func keepDate() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github, date: PostDate(year: 2026, month: 11, day: 20))
+        let published = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: false)
+        #expect(published.remote?.path == "_posts/2026-11-20-Race-Day.md")
+        #expect(github.pull(101)?.isDraft == false)
+        #expect(github.pull(101)?.autoMergeEnabled == false)
+        #expect(published.publishing?.mergeWhenGreen == false)
+        // Green checks, no auto-merge: ready for a merge by hand.
+        github.setChecks(Publisher.requiredChecks.enumerated().map { Self.run($0.offset, $0.element, .success) }, on: published.remote!.headOid)
+        let status = try #require(try await publisher(github).status(of: published))
+        #expect(status.stage == .readyToMerge)
+        #expect(status.isReadyForReview)
+        let merged = try await publisher(github).merge(published)
+        #expect(merged.publishing?.mergeCommitSHA == github.head("main"))
+        #expect(github.calls.contains("mergePullRequest 101 feat: Race Day (#101)"))
+    }
+
+    @Test("Merging by hand refuses when the branch moved since this device last saw it")
+    func mergeChecksHead() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        github.push(to: draft.remote!.branch, set: ["x.txt": "other device"])
+        await #expect(throws: GitHubError.http(status: 409, message: "Head branch was modified.")) {
+            _ = try await publisher(github).merge(draft)
+        }
+        #expect(github.pull(101)?.state == .open)
+    }
+
+    @Test("Add to dictionary commits one lowercase line to cspell.json on the branch, and the next sync builds on it")
+    func addToDictionary() async throws {
+        let github = InMemoryGitHub(main: [CSpellDictionary.path: Self.cspell])
+        var draft = await synced(github)
+        draft = try await publisher(github).addToDictionary("Nittany", draft: draft)
+        let branch = try #require(draft.remote?.branch)
+        #expect(github.files(on: branch)[CSpellDictionary.path] == "{\n  \"words\": [\n    \"alpha\",\n    \"nittany\",\n    \"zulu\"\n  ]\n}\n")
+        #expect(draft.remote?.headOid == github.head(branch))
+        #expect(github.calls.contains("commit \(branch) Add nittany to the cspell dictionary"))
+
+        draft.text += "More.\n"
+        draft = await DraftSyncer(remote: github, now: { Self.now }).sync(draft)
+        #expect(draft.syncError == nil)
+        #expect(draft.conflict == nil)
+        // Already there: no commit.
+        let before = github.calls.count
+        _ = try await publisher(github).addToDictionary("nittany", draft: draft)
+        #expect(github.calls.count == before + 1)  // just the blob read
+    }
+}
+
+@Suite("Editing a published post")
+struct EditPostTests {
+    static let path = "_posts/2025-10-22-Chicago-Marathon-Race-Report.md"
+    static let text = "---\nlayout: post\ntitle: Chicago Marathon Race Report\ndate: 2025-10-22\n---\n\nIt was certianly a day.\n"
+
+    func syncer(_ github: InMemoryGitHub) -> DraftSyncer {
+        DraftSyncer(remote: github, now: { DraftSyncTests.now })
+    }
+
+    @Test("An unchanged edit stays on the device")
+    func unchanged() async {
+        let github = InMemoryGitHub(main: [Self.path: Self.text])
+        let draft = Draft.editing(path: Self.path, text: Self.text)
+        #expect(!draft.isDirty)
+        let synced = await syncer(github).sync(draft)
+        #expect(synced.remote == nil)
+        #expect(github.calls.isEmpty)
+    }
+
+    @Test("A typo fix: edit/<slug> branch, one Update commit to the same file, fix: update <title>")
+    func typoFix() async throws {
+        let github = InMemoryGitHub(main: [Self.path: Self.text])
+        var draft = Draft.editing(path: Self.path, text: Self.text)
+        draft.text = Self.text.replacingOccurrences(of: "certianly", with: "certainly")
+        let synced = await syncer(github).sync(draft)
+        #expect(synced.syncError == nil)
+        let branch = "edit/Chicago-Marathon-Race-Report"
+        #expect(synced.remote?.branch == branch)
+        #expect(github.files(on: branch)[Self.path] == draft.text)
+        #expect(github.files(on: branch).count == 1)
+        #expect(github.calls.contains("commit \(branch) Update 2025-10-22-Chicago-Marathon-Race-Report.md"))
+        #expect(synced.remote?.pullRequest?.title == "fix: update Chicago Marathon Race Report")
+        #expect(!synced.isDirty)
+    }
+
+    @Test("The file and URL never move: a new title or date keeps the published path")
+    func pathLocked() async throws {
+        var draft = Draft.editing(path: Self.path, text: Self.text)
+        var post = try #require(draft.post)
+        post.title = "A New Title"
+        post.date = PostDate(year: 2026, month: 1, day: 1)
+        draft.text = post.serialized()
+        #expect(draft.path.repoPath == Self.path)
+        #expect(draft.slug == "Chicago-Marathon-Race-Report")
+        #expect(draft.pullRequestTitle == "fix: update A New Title")
+        // Publishing an edit never stamps the date.
+        let github = InMemoryGitHub(main: [Self.path: Self.text])
+        let published = await Publisher(remote: github, now: { DraftSyncTests.now }).publish(draft, keepDate: false, mergeWhenGreen: false)
+        #expect(published.post?.date == PostDate(year: 2026, month: 1, day: 1))
+        #expect(published.remote?.path == Self.path)
+    }
+
+    @Test("An edit PR opened on another device is adopted as an edit")
+    func adopt() async throws {
+        let github = InMemoryGitHub(main: [Self.path: Self.text])
+        var other = Draft.editing(path: Self.path, text: Self.text)
+        other.text += "Postscript.\n"
+        _ = await syncer(github).sync(other)
+        let result = try await syncer(github).reconcile([])
+        let adopted = try #require(result.adopted.first)
+        #expect(adopted.editing == Draft.Origin(path: Self.path, text: Self.text))
+        #expect(adopted.text == other.text)
+        #expect(!adopted.isDirty)
+    }
+}

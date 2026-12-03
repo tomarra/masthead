@@ -248,6 +248,101 @@ public actor GitHubClient {
         return try decode([File].self, data).filter { $0.status != "removed" }.map(\.filename)
     }
 
+    // MARK: Publishing
+
+    /// Check runs on a commit, such as Validate Build and Validate Spelling.
+    public func checkRuns(ref: String) async throws -> [CheckRun] {
+        struct Output: Decodable { let annotations_count: Int? }
+        struct Run: Decodable {
+            let id: Int; let name: String; let status: String; let conclusion: String?
+            let started_at: String?; let completed_at: String?; let html_url: URL?; let output: Output?
+        }
+        struct Page: Decodable { let check_runs: [Run] }
+        let (data, _) = try await rest("GET", repoPath("/commits/\(Self.escapeRef(ref))/check-runs?per_page=100"))
+        return try decode(Page.self, data).check_runs.map {
+            CheckRun(id: $0.id, name: $0.name, outcome: RunOutcome(status: $0.status, conclusion: $0.conclusion),
+                     startedAt: Self.date($0.started_at), completedAt: Self.date($0.completed_at), htmlURL: $0.html_url,
+                     annotationCount: $0.output?.annotations_count ?? 0)
+        }
+    }
+
+    /// A check run's line messages: cspell's unknown words, a build's errors.
+    public func annotations(checkRunID: Int) async throws -> [CheckAnnotation] {
+        struct A: Decodable {
+            let path: String; let start_line: Int; let start_column: Int?; let annotation_level: String; let message: String
+        }
+        let (data, _) = try await rest("GET", repoPath("/check-runs/\(checkRunID)/annotations?per_page=100"))
+        return try decode([A].self, data).map {
+            CheckAnnotation(path: $0.path, line: $0.start_line, column: $0.start_column, level: $0.annotation_level, message: $0.message)
+        }
+    }
+
+    /// Turns a draft PR into one ready for review.
+    public func markReadyForReview(pullRequestID: String) async throws {
+        struct Data: Decodable {}
+        let mutation = """
+        mutation($id: ID!) {
+          markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } }
+        }
+        """
+        let _: Data = try await graphQL(mutation, variables: ["id": pullRequestID])
+    }
+
+    /// Asks GitHub to squash-merge once the required checks pass. Fails with `.pullRequestIsClean`
+    /// when it could merge right now; merge it directly then.
+    public func enableAutoMerge(pullRequestID: String, commitHeadline: String) async throws {
+        struct Data: Decodable {}
+        let mutation = """
+        mutation($id: ID!, $headline: String!) {
+          enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, commitHeadline: $headline }) {
+            pullRequest { autoMergeRequest { enabledAt } }
+          }
+        }
+        """
+        do {
+            let _: Data = try await graphQL(mutation, variables: ["id": pullRequestID, "headline": commitHeadline])
+        } catch GitHubError.graphQL(let messages) where messages.contains(where: { $0.localizedCaseInsensitiveContains("clean status") }) {
+            throw GitHubError.pullRequestIsClean
+        }
+    }
+
+    public func disableAutoMerge(pullRequestID: String) async throws {
+        struct Data: Decodable {}
+        let mutation = """
+        mutation($id: ID!) {
+          disablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { number } }
+        }
+        """
+        let _: Data = try await graphQL(mutation, variables: ["id": pullRequestID])
+    }
+
+    /// Squash-merges with `commitTitle` as the commit on `main`, only if the head is still `sha`.
+    /// Returns the merge commit's sha.
+    public func mergePullRequest(number: Int, commitTitle: String, sha: String) async throws -> String {
+        struct Body: Encodable { let merge_method = "squash"; let commit_title: String; let commit_message = ""; let sha: String }
+        struct Result: Decodable { let sha: String }
+        let (data, _) = try await rest("PUT", repoPath("/pulls/\(number)/merge"), json: Body(commit_title: commitTitle, sha: sha))
+        return try decode(Result.self, data).sha
+    }
+
+    /// Runs of a workflow file (such as `jekyll_deploy.yml`) for one commit, newest first.
+    public func workflowRuns(workflowFile: String, headSHA: String) async throws -> [WorkflowRun] {
+        struct Run: Decodable {
+            let id: Int; let head_sha: String; let status: String; let conclusion: String?
+            let html_url: URL; let run_started_at: String?; let updated_at: String?
+        }
+        struct Page: Decodable { let workflow_runs: [Run] }
+        let (data, _) = try await rest("GET", repoPath("/actions/workflows/\(workflowFile)/runs?head_sha=\(headSHA)&per_page=10"))
+        return try decode(Page.self, data).workflow_runs.map {
+            WorkflowRun(id: $0.id, headSHA: $0.head_sha, outcome: RunOutcome(status: $0.status, conclusion: $0.conclusion),
+                        htmlURL: $0.html_url, startedAt: Self.date($0.run_started_at), updatedAt: Self.date($0.updated_at))
+        }
+    }
+
+    static func date(_ string: String?) -> Date? {
+        string.flatMap { try? Date($0, strategy: .iso8601) }
+    }
+
     // MARK: Transport
 
     private func repoPath(_ suffix: String) -> String {
@@ -377,12 +472,18 @@ private struct PullRequestResponse: Decodable {
     let draft: Bool?
     /// Lists leave out `merged`, but every shape has `merged_at`.
     let merged_at: String?
+    let merge_commit_sha: String?
+    let auto_merge: AutoMerge?
     let head: Ref
     let base: Ref
+
+    struct AutoMerge: Decodable {}
 
     var pullRequest: PullRequest {
         let state: PullRequest.State = merged_at != nil ? .merged : (self.state == "open" ? .open : .closed)
         return PullRequest(number: number, nodeID: node_id, htmlURL: html_url, title: title, state: state,
-                           isDraft: draft ?? false, headRef: head.ref, headSHA: head.sha, baseRef: base.ref)
+                           isDraft: draft ?? false, headRef: head.ref, headSHA: head.sha, baseRef: base.ref,
+                           // GitHub fills merge_commit_sha with a test merge while open; only a merged one is real.
+                           mergeCommitSHA: state == .merged ? merge_commit_sha : nil, autoMergeEnabled: auto_merge != nil)
     }
 }

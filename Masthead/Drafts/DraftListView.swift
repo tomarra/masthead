@@ -8,7 +8,8 @@ struct DraftListView: View {
     var body: some View {
         List(selection: $drafts.selection) {
             ForEach(drafts.drafts) { draft in
-                DraftRow(draft: draft, isSyncing: drafts.syncing.contains(draft.id), canSync: drafts.canSync)
+                DraftRow(draft: draft, isSyncing: drafts.syncing.contains(draft.id), canSync: drafts.canSync,
+                         status: drafts.statuses[draft.id])
                     .tag(draft.id)
             }
         }
@@ -81,6 +82,7 @@ private struct DraftRow: View {
     let draft: Draft
     let isSyncing: Bool
     let canSync: Bool
+    var status: PublishStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -107,14 +109,21 @@ private struct DraftRow: View {
     }
 
     private var subtitle: String {
-        let kind = draft.layout == .linkPost ? "Link post" : "Post"
-        if let pr = draft.remote?.pullRequest { return "\(kind) · Draft PR #\(pr.number)" }
+        let kind = draft.isEdit ? "Edit" : draft.layout == .linkPost ? "Link post" : "Post"
+        if let pr = draft.remote?.pullRequest { return "\(kind) · \(draft.publishing == nil ? "Draft PR" : "PR") #\(pr.number)" }
+        if draft.isEdit { return draft.isDirty ? "Edit · on this device only" : "Edit · no changes yet" }
         return "\(kind) · on this device only"
     }
 
     @ViewBuilder
     private var badge: some View {
-        if draft.conflict != nil {
+        if draft.isMerged {
+            Chip(text: status?.stage == .live ? "Live" : "Merged", tint: .green)
+        } else if draft.publishing != nil, let stage = status?.stage, stage == .checksFailing {
+            Chip(text: "Checks failing", tint: .red)
+        } else if draft.publishing != nil {
+            Chip(text: "Publishing", tint: .blue)
+        } else if draft.conflict != nil {
             Chip(text: "Changed elsewhere", tint: .orange)
         } else if draft.syncError != nil {
             Chip(text: "Sync failed", tint: .red)

@@ -15,6 +15,9 @@ struct DraftEditorView: View {
     @State private var confirmsDelete = false
     @State private var showsCompare = false
     @State private var editorProxy = MarkdownEditorProxy()
+    @State private var showsPublish = false
+    /// A word to select once the Publish sheet has closed.
+    @State private var pendingFix: String?
 
     var body: some View {
         if let draft = drafts.draft(id) {
@@ -27,13 +30,17 @@ struct DraftEditorView: View {
     private func editor(_ draft: Draft) -> some View {
         PostWorkspace(styles: library.styles, text: draft.text, filename: draft.path.filename,
                       localImages: drafts.imageFiles(for: id)) {
-            MarkdownEditor(text: Binding(get: { drafts.draft(id)?.text ?? "" }, set: { drafts.setText($0, for: id) }),
-                           proxy: editorProxy)
+            if draft.isMerged {
+                MarkdownTextView(text: draft.text)
+            } else {
+                MarkdownEditor(text: Binding(get: { drafts.draft(id)?.text ?? "" }, set: { drafts.setText($0, for: id) }),
+                               proxy: editorProxy,
+                               flaggedWords: Set(drafts.statuses[id]?.spelling.map(\.issue.word) ?? []))
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            DraftStatusBar(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync) {
-                showsCompare = true
-            }
+            DraftStatusBar(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync,
+                           publishStatus: drafts.statuses[id], compare: { showsCompare = true }, publish: { showsPublish = true })
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(draft) }
         .navigationTitle(draft.title ?? "Untitled")
@@ -47,6 +54,26 @@ struct DraftEditorView: View {
         }
         .sheet(isPresented: $showsCompare) {
             ConflictView(drafts: drafts, id: id)
+        }
+        .sheet(isPresented: $showsPublish, onDismiss: {
+            if let word = pendingFix {
+                pendingFix = nil
+                // Let the editor take focus back after the sheet is gone.
+                Task { @MainActor in editorProxy.select(word: word) }
+            }
+        }) {
+            PublishView(library: library, drafts: drafts, id: id) { word in
+                pendingFix = word
+                showsPublish = false
+            }
+        }
+        // Draft PRs run CI too: keep the checks in the status bar current while writing.
+        .task(id: draft.remote?.pullRequest?.number) {
+            guard draft.remote?.pullRequest != nil else { return }
+            while !Task.isCancelled {
+                if !showsPublish { await drafts.refreshStatus(id) }
+                try? await Task.sleep(for: .seconds(30))
+            }
         }
         .confirmationDialog("Delete this draft?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete Draft", role: .destructive) { Task { await drafts.delete(id) } }
@@ -77,8 +104,15 @@ struct DraftEditorView: View {
     @ToolbarContentBuilder
     private func toolbar(_ draft: Draft) -> some ToolbarContent {
         ToolbarItemGroup {
-            AddImageMenu(drafts: drafts, id: id, editor: editorProxy)
-            if drafts.canSync {
+            if !draft.isMerged {
+                AddImageMenu(drafts: drafts, id: id, editor: editorProxy)
+            }
+            if drafts.canSync, draft.remote?.pullRequest != nil {
+                Button(draft.publishing == nil ? "Publish…" : "Publish Status", systemImage: "paperplane") { showsPublish = true }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .help("Mark the PR ready, watch the checks, merge and deploy (⇧⌘P)")
+            }
+            if drafts.canSync, !draft.isMerged {
                 Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
                     Task { await drafts.sync(id) }
                 }
@@ -101,7 +135,9 @@ struct DraftStatusBar: View {
     let draft: Draft
     let isSyncing: Bool
     let canSync: Bool
+    var publishStatus: PublishStatus?
     let compare: () -> Void
+    var publish: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 6) {
@@ -111,6 +147,13 @@ struct DraftStatusBar: View {
                 Button("Compare…", action: compare)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+            } else if let status = publishStatus, status.stage != .drafting || !status.failingChecks.isEmpty {
+                Button(action: publish) { StageBadge(stage: status.stage) }
+                    .buttonStyle(.plain)
+                    .help("Show checks, merge and deploy")
+            } else if let status = publishStatus, status.stage == .drafting, !status.checks.isEmpty {
+                let passed = status.checks.filter { $0.outcome == .success }.count
+                Text("Checks \(passed)/\(status.checks.count)").font(.caption).foregroundStyle(.secondary)
             }
         }
         .font(.callout)

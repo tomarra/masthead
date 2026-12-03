@@ -12,6 +12,7 @@ rm -rf "$dest/_posts"
 mkdir -p "$dest"
 cp -R "$work/site/_posts" "$dest/_posts"
 cp "$work/site/_config.yml" "$dest/_config.yml"
+cp "$work/site/.vscode/cspell.json" "$dest/cspell.json"
 
 # Post URLs as the live site publishes them, to check permalinks against.
 curl -fsS https://tomarra.com/sitemap.xml \

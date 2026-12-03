@@ -36,7 +36,7 @@ struct MainView: View {
                     }
                 }
             } else if let post = library.selectedPost {
-                PostDetailView(library: library, post: post)
+                PostDetailView(library: library, drafts: drafts, post: post)
                     .id(post.id)
             } else {
                 ContentUnavailableView("No Post Selected", systemImage: "doc.text",

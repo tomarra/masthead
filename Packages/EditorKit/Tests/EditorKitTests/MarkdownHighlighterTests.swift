@@ -119,3 +119,23 @@ extension InsertBlockTests {
         #expect(MarkdownEditorProxy.insertionRange(NSRange(location: 99, length: 0), in: text) == NSRange(location: text.length, length: 0))
     }
 }
+
+@Suite("cspell's words in the editor")
+struct FlaggedWordTests {
+    @Test("Only whole words are flagged, every occurrence")
+    func wholeWords() {
+        let text = "Nittany Lion, past Nittany's shrine; not UnNittany or Nittanyville." as NSString
+        let ranges = MarkdownStyler.wordRanges(of: "Nittany", in: text)
+        #expect(ranges.map(\.location) == [0, 19])
+    }
+
+    @Test("Flagged words get an underline; others don't")
+    func underline() {
+        let styled = MarkdownStyler.style("Hello Nittany world", fontSize: 14)
+        #expect(styled.attribute(.underlineStyle, at: 6, effectiveRange: nil) == nil)
+        let flagged = NSMutableAttributedString(string: "Hello Nittany world")
+        MarkdownStyler.apply(to: flagged, fontSize: 14, flagged: ["Nittany"])
+        #expect(flagged.attribute(.underlineStyle, at: 6, effectiveRange: nil) != nil)
+        #expect(flagged.attribute(.underlineStyle, at: 0, effectiveRange: nil) == nil)
+    }
+}
