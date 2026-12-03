@@ -175,7 +175,16 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public var body: String { post?.body ?? text }
 
     public var hasContent: Bool {
-        title != nil || !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (layout != .micro && title != nil) || !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// What lists show for it: the title, or a note's first words.
+    public var displayTitle: String? {
+        if layout == .micro {
+            let line = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+            return line.map { $0.count > 80 ? String($0.prefix(80)) + "…" : $0 }
+        }
+        return title
     }
 
     /// The slug the file will use: the published one for an edit, else typed by hand, or from the
@@ -183,6 +192,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public var slug: String {
         if let editing, let path = PostPath(path: editing.path) { return path.slug }
         if let customSlug, !customSlug.isEmpty { return customSlug }
+        if layout == .micro { return Slug.make(forNote: body, createdAt: createdAt) }
         if let title { return Slug.make(from: title) }
         return Slug.make(fromNoteText: body)
     }
@@ -201,13 +211,14 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     }
 
     var changeKind: ChangeKind {
-        let title = title ?? slug.replacingOccurrences(of: "-", with: " ")
+        let words = slug.replacingOccurrences(of: "-", with: " ")
+        let title = layout == .micro ? "Note – \(words)" : title ?? words
         return isEdit ? .editPost(slug: slug, title: title) : .newPost(path, title: title)
     }
 
     /// What the next sync needs before it can commit. Nil means it's ready.
     public var syncBlocker: String? {
-        if !hasContent { return "Add a title or a first paragraph to sync." }
+        if !hasContent { return layout == .micro ? "Write the note to sync it." : "Add a title or a first paragraph to sync." }
         if post == nil { return "The front matter needs its opening and closing --- lines." }
         if !Slug.isValid(slug) { return "The URL slug can only use letters, numbers, dots, dashes and underscores." }
         return nil

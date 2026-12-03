@@ -74,3 +74,17 @@ struct SlugAndPathTests {
         #expect(Tags.split("software  mac") == ["software", "mac"])
     }
 }
+
+@Suite("Note slugs")
+struct NoteSlugTests {
+    /// 2:32 PM in Chicago on 2 Dec 2026.
+    static let created = Date(timeIntervalSince1970: 1_796_243_520)
+
+    @Test("A note's slug is its first five words, or the time when it starts with an image")
+    func noteSlugs() {
+        #expect(Slug.make(forNote: "Testing a short note from **Masthead** today.", createdAt: Self.created) == "Testing-a-short-note-from")
+        #expect(Slug.make(forNote: "\n![Shuttle]({{site.baseurl}}/images/posts/x.webp)\nOff we go.", createdAt: Self.created) == "1432")
+        #expect(Slug.make(forNote: "<div class=\"image-pair\">", createdAt: Self.created) == "1432")
+        #expect(Slug.make(forNote: "   ", createdAt: Self.created) == "1432")
+    }
+}

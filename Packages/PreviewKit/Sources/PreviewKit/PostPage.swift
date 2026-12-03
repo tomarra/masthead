@@ -39,6 +39,22 @@ public struct PostPage: Sendable {
         let minutes = ReadingStats(markdown: content).minutes
 
         var body = ""
+        if post.layout == .micro {
+            // _layouts/micro.html: the note in full, then its date as the permalink.
+            body += """
+            <div class="container">
+              <article class="post post--micro">
+                <div class="post__content">\(content)</div>
+                <div class="post__meta"><a class="post__permalink"><time class="post__date">\(longDate)</time></a></div>
+
+            """
+            if !post.tags.isEmpty {
+                let tags = post.tags.map { "<a href=\"/tags/#\(escapeAttribute($0))\" class=\"post__tag\">\(escape($0))</a>" }
+                body += "    <div class=\"post__bottom\"><div class=\"post__tags\">\(tags.joined(separator: " "))</div></div>\n"
+            }
+            body += "  </article>\n</div>\n"
+            return wrap(body, styles: styles, appearance: appearance)
+        }
         if !isLink, let image = post.image, !image.isEmpty {
             body += """
             <div class="container"><div class="row"><div class="col col-12"><div class="post-image">
@@ -67,7 +83,11 @@ public struct PostPage: Sendable {
             body += "    <div class=\"post__bottom\"><div class=\"post__tags\">\(tags.joined(separator: " "))</div></div>\n"
         }
         body += "  </article>\n</div>\n"
+        return wrap(body, styles: styles, appearance: appearance)
+    }
 
+    /// The page around a layout's body: fonts, the site's CSS, the preview's additions.
+    private func wrap(_ body: String, styles: SiteStyles, appearance: Appearance) -> String {
         let dark = appearance == .dark ? " dark class=\"dark-mode\"" : ""
         let fonts = styles.fontStylesheets.map { "<link rel=\"stylesheet\" href=\"\(escapeAttribute($0))\">" }.joined(separator: "\n")
         return """

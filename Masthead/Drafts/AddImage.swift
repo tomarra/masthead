@@ -112,7 +112,7 @@ struct ImageDetailsSheet: View {
                 } footer: {
                     Text(image.filename).fontDesign(.monospaced)
                 }
-                if drafts.draft(id)?.layout != .linkPost {
+                if drafts.draft(id)?.layout == .post {
                     Toggle("Use as the cover image", isOn: $isCover)
                 }
             }

@@ -15,10 +15,13 @@ struct DraftInspector: View {
                 Picker("Type", selection: layout) {
                     Text("Post").tag(PostLayout.post)
                     Text("Link").tag(PostLayout.linkPost)
+                    Text("Note").tag(PostLayout.micro)
                 }
                 .pickerStyle(.segmented)
 
-                FrontMatterField("Title", value: draft.post?.title, prompt: "Title") { value in update { $0.title = value } }
+                if draft.layout != .micro {
+                    FrontMatterField("Title", value: draft.post?.title, prompt: "Title") { value in update { $0.title = value } }
+                }
 
                 if draft.layout == .linkPost {
                     FrontMatterField("Link", value: draft.post?.linkURL, prompt: "https://", axis: .horizontal) { value in
@@ -41,7 +44,8 @@ struct DraftInspector: View {
                         .help("A published post keeps its date and slug, so its link never breaks")
                 } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    TextField("URL slug", text: slug, prompt: Text(Slug.make(from: draft.title ?? "")))
+                    TextField("URL slug", text: slug, prompt: Text(draft.layout == .micro
+                        ? Slug.make(forNote: draft.body, createdAt: draft.createdAt) : Slug.make(from: draft.title ?? "")))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -50,7 +54,7 @@ struct DraftInspector: View {
                         if !Slug.isValid(draft.slug) && draft.hasContent {
                             Text("Letters, numbers, dots, dashes and underscores only").foregroundStyle(.red)
                         } else if draft.customSlug == nil {
-                            Text("Follows the title · \(draft.path.permalink)")
+                            Text("\(draft.layout == .micro ? "From the first words" : "Follows the title") · \(draft.path.permalink)")
                         } else {
                             Text(draft.path.permalink)
                         }
@@ -63,7 +67,7 @@ struct DraftInspector: View {
                 }
             }
 
-            if draft.layout != .linkPost {
+            if draft.layout == .post {
                 Section {
                     FrontMatterField("Description", value: draft.post?.description,
                                      prompt: "Shown on the home page and in link previews") { value in
@@ -80,7 +84,7 @@ struct DraftInspector: View {
                 }
             }
 
-            if draft.layout != .linkPost, let post = draft.post {
+            if draft.layout == .post, let post = draft.post {
                 let images = PostImage.referencedFilenames(in: post)
                 Section {
                     Picker("Cover image", selection: cover) {

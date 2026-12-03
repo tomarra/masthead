@@ -298,3 +298,32 @@ struct DraftSyncTests {
         #expect(store.loadAll() == [newer])
     }
 }
+
+@Suite("Notes")
+struct NoteDraftTests {
+    @Test("A note has no title: its slug, branch and PR title come from its first words")
+    func note() async throws {
+        var draft = Draft.new(layout: .micro, now: DraftSyncTests.now)
+        #expect(draft.text == "---\nlayout: micro\ndate: \(DraftSyncTests.today)\n---\n\n")
+        #expect(draft.syncBlocker == "Write the note to sync it.")
+        draft.text += "Testing a short note from Masthead.\n"
+        #expect(draft.displayTitle == "Testing a short note from Masthead.")
+        #expect(draft.slug == "Testing-a-short-note-from")
+        #expect(draft.pullRequestTitle == "feat: Note – Testing a short note from")
+
+        let github = InMemoryGitHub()
+        let synced = await DraftSyncer(remote: github, now: { DraftSyncTests.now }).sync(draft)
+        #expect(synced.syncError == nil)
+        #expect(synced.remote?.branch == "post/\(DraftSyncTests.today)-Testing-a-short-note-from")
+        #expect(github.files(on: synced.remote!.branch)["_posts/\(DraftSyncTests.today)-Testing-a-short-note-from.md"] == draft.text)
+    }
+
+    @Test("A note that starts with an image is named for the time it was started")
+    func imageNote() {
+        var draft = Draft.new(layout: .micro, now: DraftSyncTests.now)
+        draft.text += "![Shuttle](/images/posts/x.webp)\n"
+        #expect(draft.slug.count == 4)
+        #expect(draft.slug.allSatisfy { $0.isNumber })
+        #expect(draft.syncBlocker == nil)
+    }
+}
