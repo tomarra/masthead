@@ -9,7 +9,11 @@ import SiteKit
 public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public let id: UUID
     /// The complete file, front matter included, exactly as it will be committed.
-    public var text: String
+    public var text: String {
+        didSet { parsed = Parsed(text) }
+    }
+    /// `text` parsed once per change, since views read `post`, `layout`, `path` and the rest many times a keystroke.
+    private var parsed: Parsed
     /// A slug typed by hand. Nil means "follow the title".
     public var customSlug: String?
     public var createdAt: Date
@@ -115,6 +119,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
     public init(id: UUID = UUID(), text: String, customSlug: String? = nil, createdAt: Date = .now, remote: Remote? = nil) {
         self.id = id
         self.text = text
+        parsed = Parsed(text)
         self.customSlug = customSlug
         self.createdAt = createdAt
         updatedAt = createdAt
@@ -133,6 +138,7 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         text = try c.decode(String.self, forKey: .text)
+        parsed = Parsed(text)
         customSlug = try c.decodeIfPresent(String.self, forKey: .customSlug)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
@@ -167,7 +173,10 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
 
     // MARK: Derived
 
-    public var post: Post? { try? Post(parsing: text) }
+    public var post: Post? { parsed.post }
+
+    /// The `images/posts/` filenames the text uses, the cover image first.
+    public var referencedImages: [String] { parsed.images }
 
     public var title: String? {
         post?.title.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
@@ -230,9 +239,8 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
 
     /// Images this device holds that the text uses: what the branch should have.
     public var imagesToCommit: [String] {
-        guard let post else { return [] }
         let local = Set(images)
-        return PostImage.referencedFilenames(in: post).filter(local.contains)
+        return referencedImages.filter(local.contains)
     }
 
     /// Images on the branch, put there by this draft, that the text no longer uses.
@@ -275,4 +283,19 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         // An image added while the sync ran is in `self.images`, so keep this side's list.
         return merged
     }
+}
+
+/// What `Draft` derives from its text. It follows `text`, which equality already compares, so it
+/// counts as equal and hashes to nothing.
+private struct Parsed: Hashable, Sendable {
+    let post: Post?
+    let images: [String]
+
+    init(_ text: String) {
+        post = try? Post(parsing: text)
+        images = post.map(PostImage.referencedFilenames(in:)) ?? []
+    }
+
+    static func == (_: Parsed, _: Parsed) -> Bool { true }
+    func hash(into _: inout Hasher) {}
 }

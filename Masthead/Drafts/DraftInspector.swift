@@ -84,8 +84,8 @@ struct DraftInspector: View {
                 }
             }
 
-            if draft.layout == .post, let post = draft.post {
-                let images = PostImage.referencedFilenames(in: post)
+            if draft.layout == .post, draft.post != nil {
+                let images = draft.referencedImages
                 Section {
                     Picker("Cover image", selection: cover) {
                         Text("None").tag(String?.none)

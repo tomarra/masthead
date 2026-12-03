@@ -124,7 +124,7 @@ final class Drafts {
     /// Forgets an image that was added but never used, such as when its details sheet is cancelled.
     func discardImage(_ filename: String, from id: Draft.ID) {
         guard let draft = draft(id), !draft.syncedImages.contains(filename),
-              let post = draft.post, !PostImage.referencedFilenames(in: post).contains(filename) else { return }
+              draft.post != nil, !draft.referencedImages.contains(filename) else { return }
         edit(id) { $0.images.removeAll { $0 == filename } }
     }
 
