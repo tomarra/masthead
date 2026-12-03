@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: "6.0"
     # The Version Bump workflow rewrites MARKETING_VERSION; keep it on this one line.
     # Xcode Cloud assigns the real build number at upload, so CURRENT_PROJECT_VERSION stays 1.
-    MARKETING_VERSION: "0.6.0"
+    MARKETING_VERSION: "0.7.0"
     CURRENT_PROJECT_VERSION: "1"
     # Personal Apple team (not Cloudgate Studios). Needed for devices, the macOS Keychain and TestFlight.
     DEVELOPMENT_TEAM: "KXYM4B4J29"
