@@ -78,7 +78,7 @@ Create the first workflow from Xcode (Integrate > Create Workflow) with the gene
 
 ### Upload checks
 
-`scripts/ci/check-release-app.sh` catches what would get an upload refused, on both platforms: the bundle ID, `CFBundleShortVersionString` matching `project.yml`, `ITSAppUsesNonExemptEncryption = false`, an app icon, a valid `PrivacyInfo.xcprivacy`, iPhone and iPad device families on iOS, and an app category on macOS.
+`scripts/ci/check-release-app.sh` catches what would get an upload refused, on both platforms: the bundle ID, `CFBundleShortVersionString` matching `project.yml`, `ITSAppUsesNonExemptEncryption = false`, an app icon, a valid `PrivacyInfo.xcprivacy`, iPhone and iPad device families on iOS, an app category on macOS, and (from the build settings, since the build is unsigned) the hardened runtime notarization needs on macOS.
 
 The app icon is a placeholder drawn by `scripts/make-app-icon.swift`. `PrivacyInfo.xcprivacy` declares no tracking and no collected data; add an `NSPrivacyAccessedAPITypes` entry when the app starts using a required-reason API such as `UserDefaults`.
 
