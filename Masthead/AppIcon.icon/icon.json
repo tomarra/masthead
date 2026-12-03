@@ -1,0 +1,83 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.41569,0.36078,0.94118,1.00000",
+          "srgb:0.23137,0.16863,0.78824,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.10980,0.10196,0.18039,1.00000",
+          "srgb:0.05490,0.05098,0.09412,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "Horizontals.svg",
+          "name" : "Horizontals",
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.72549,0.69020,1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name" : "Horizontals",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : "automatic",
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      },
+      "refractivity" : {
+        "enabled" : true,
+        "strength" : 0.25,
+        "depth" : 0.3
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "Verticals.svg",
+          "name" : "Verticals",
+          "fill-specializations" : [
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "srgb:0.60000,0.60000,0.60000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name" : "Verticals",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : "automatic",
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}
