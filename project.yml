@@ -48,6 +48,7 @@ targets:
       # The quick-note widget and Control Center control, embedded on iOS and macOS.
       - target: MastheadWidgets
       - target: LinkShareExtension
+      - target: PhotoShareExtension
     info:
       # Merged with the generated Info.plist; only what INFOPLIST_KEY_ settings can't express.
       path: Masthead/Info.plist
@@ -181,12 +182,67 @@ targets:
         TEST_HOST[sdk=iphone*]: "$(BUILT_PRODUCTS_DIR)/Masthead.app/Masthead"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
+  # Photos → Share → Masthead: new post, new note or add to a draft. Converts to WebP in the
+  # extension and leaves a capture in the App Group; no network, Keychain or GitHubKit.
+  PhotoShareExtension:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    sources: [ShareExtension/Photos]
+    dependencies:
+      - package: MediaKit
+      - package: CaptureKit
+    info:
+      path: ShareExtension/Photos/Info.plist
+      properties:
+        CFBundleDisplayName: Masthead
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PhotoShareViewController
+          NSExtensionAttributes:
+            # Images only, up to 20 at a time.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+    entitlements:
+      path: ShareExtension/Photos/PhotoShareExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - group.com.tomarra.masthead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead.share-photos
+        PRODUCT_NAME: PhotoShareExtension
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: YES
+
+  # The extension's conversion and capture logic, without a host app.
+  PhotoShareExtensionTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - ShareExtensionTests/Photos
+      - ShareExtension/Photos/Core
+      - path: Packages/MediaKit/Tests/MediaKitTests/Fixtures/gps-tagged.heic
+        buildPhase: resources
+    dependencies:
+      - package: MediaKit
+      - package: CaptureKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead.share-photos.tests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   Masthead:
     build:
       targets:
         Masthead: all
         MastheadTests: [test]
+        PhotoShareExtensionTests: [test]
     test:
       targets:
         - MastheadTests
+        - PhotoShareExtensionTests

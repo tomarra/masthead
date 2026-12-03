@@ -1,4 +1,5 @@
 import CaptureKit
+import EditorKit
 import Foundation
 import SiteKit
 import SyncEngine
@@ -20,8 +21,16 @@ extension Drafts {
                 continue
             }
             do {
-                adoptImported(try saveDraft(from: capture, in: captures))
-                imported.append(capture.id)
+                if let target = capture.appendTo, let draft = draft(target), !draft.isMerged {
+                    try append(capture, to: draft, from: captures)
+                    imported.append(target)
+                } else {
+                    // "Add to draft …" whose draft is gone (deleted, published) becomes a new post.
+                    var capture = capture
+                    if capture.appendTo != nil { capture.kind = .post }
+                    adoptImported(try saveDraft(from: capture, in: captures))
+                    imported.append(capture.id)
+                }
             } catch {
                 failed += 1
                 continue
@@ -47,6 +56,29 @@ extension Drafts {
             throw error
         }
         return draft
+    }
+
+    /// "Add to draft …": the capture's text and then its images go at the end of the draft's body,
+    /// each image in the site's form (`![alt](…)` with an optional `_caption_` line). Images get
+    /// names free in that draft. The draft is saved before this returns, then syncs as usual.
+    private func append(_ capture: PendingCapture, to target: Draft, from captures: CaptureStore) throws {
+        var draft = target
+        var blocks: [String] = []
+        let text = capture.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { blocks.append(text) }
+        for image in capture.images {
+            let data = try captures.imageData(image.filename, for: capture.id)
+            let name = draft.newImageFilename(stem: (image.filename as NSString).deletingPathExtension)
+            // Not yet in the saved draft: a failure below leaves only an unlisted file, which a
+            // retry overwrites.
+            try store.saveImage(data, filename: name, for: draft.id)
+            draft.images.append(name)
+            blocks.append(PostImage.markdown(filename: name, alt: image.alt, caption: image.caption))
+        }
+        for block in blocks { draft.text = MarkdownEditorProxy.appendingBlock(block, to: draft.text) }
+        draft.updatedAt = now()
+        try store.save(draft)
+        adoptAppended(draft)
     }
 
     /// Handles a `masthead://` link: opens a draft, importing captures first so a just-saved

@@ -157,7 +157,7 @@ public struct CaptureStore: Sendable {
 
     /// iOS returns no container without the entitlement. macOS returns one anyway and asks the user
     /// for access when it's touched, so check the entitlement first.
-    private static var isEntitledToAppGroup: Bool {
+    static var isEntitledToAppGroup: Bool {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
               let value = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil)

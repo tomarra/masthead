@@ -49,8 +49,23 @@ public enum ImagePipeline {
     public static let defaultMaxLongEdge = 2400
 
     public static func process(_ data: Data, maxLongEdge: Int = defaultMaxLongEdge) throws -> ProcessedImage {
-        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-              CGImageSourceGetCount(source) > 0,
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { throw ImagePipelineError.unreadableImage }
+        return try process(source, originalByteCount: data.count, maxLongEdge: maxLongEdge)
+    }
+
+    /// Like `process(_:maxLongEdge:)`, but reads the file as ImageIO needs it instead of loading it
+    /// whole first, so a share extension never holds the original's bytes as well as its pixels.
+    /// Only the downscaled image is ever decoded.
+    public static func process(contentsOf url: URL, maxLongEdge: Int = defaultMaxLongEdge) throws -> ProcessedImage {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { throw ImagePipelineError.unreadableImage }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return try process(source, originalByteCount: size, maxLongEdge: maxLongEdge)
+    }
+
+    private static func process(_ source: CGImageSource, originalByteCount: Int, maxLongEdge: Int) throws -> ProcessedImage {
+        guard CGImageSourceGetCount(source) > 0,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int
@@ -68,18 +83,20 @@ public enum ImagePipeline {
             kCGImageSourceThumbnailMaxPixelSize: targetLongEdge,
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            throw ImagePipelineError.unreadableImage
+        // Scoped so the decoded image is freed before libwebp allocates its own buffers.
+        let pixels = try autoreleasepool { () throws -> SRGBPixels in
+            guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                throw ImagePipelineError.unreadableImage
+            }
+            return try SRGBPixels(decoded)
         }
-
-        let pixels = try SRGBPixels(decoded)
         let webP = try WebPEncoder.encode(pixels, quality: kind.webPQuality)
         return ProcessedImage(
             webPData: webP,
             pixelWidth: pixels.width,
             pixelHeight: pixels.height,
             kind: kind,
-            originalByteCount: data.count,
+            originalByteCount: originalByteCount,
             originalType: sourceType
         )
     }
@@ -87,6 +104,8 @@ public enum ImagePipeline {
 
 /// 8-bit sRGB RGBA pixels, not premultiplied, as libwebp expects.
 struct SRGBPixels {
+    static let bandHeight = 128
+
     let width: Int
     let height: Int
     let bytesPerRow: Int
@@ -100,14 +119,29 @@ struct SRGBPixels {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw ImagePipelineError.renderFailed }
 
         // Core Graphics only renders premultiplied RGBA; undo that below for any translucent pixels.
+        // Drawn a band of rows at a time: converting a whole Display P3 photo to sRGB in one draw
+        // takes a temporary copy twice its size, which a share extension can't afford. The pixels
+        // come out the same either way.
+        let (width, height, bytesPerRow) = (width, height, bytesPerRow)
         let drawn = rgba.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(
-                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow, space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            ) else { return false }
-            context.interpolationQuality = .high
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let base = buffer.baseAddress else { return false }
+            var top = 0
+            while top < height {
+                let rows = min(Self.bandHeight, height - top)
+                let ok = autoreleasepool { () -> Bool in
+                    guard let band = image.cropping(to: CGRect(x: 0, y: top, width: width, height: rows)),
+                          let context = CGContext(
+                              data: base + top * bytesPerRow, width: width, height: rows, bitsPerComponent: 8,
+                              bytesPerRow: bytesPerRow, space: space,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                          ) else { return false }
+                    context.interpolationQuality = .high
+                    context.draw(band, in: CGRect(x: 0, y: 0, width: width, height: rows))
+                    return true
+                }
+                guard ok else { return false }
+                top += rows
+            }
             return true
         }
         guard drawn else { throw ImagePipelineError.renderFailed }

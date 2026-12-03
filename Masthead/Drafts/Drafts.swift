@@ -17,7 +17,9 @@ import UIKit
 @MainActor
 @Observable
 final class Drafts {
-    private(set) var drafts: [Draft]
+    private(set) var drafts: [Draft] {
+        didSet { scheduleDraftListWrite() }
+    }
     var selection: Draft.ID?
     private(set) var syncing: Set<Draft.ID> = []
     private(set) var isRefreshing = false
@@ -39,6 +41,11 @@ final class Drafts {
     let store: DraftStore
     /// Where the extensions leave captures (see CaptureImport.swift). Nil: nothing to import.
     let captures: CaptureStore?
+    /// Where the extensions read the drafts, for "Add to draft …". Nil: not shared.
+    let draftList: DraftList?
+    /// What `draftList` last got, so unchanged lists aren't rewritten.
+    private var listedDrafts: [DraftSummary]?
+    private var draftListTask: Task<Void, Never>?
     private let syncer: DraftSyncer?
     private let publisher: Publisher?
     private let idleDelay: Duration
@@ -54,6 +61,7 @@ final class Drafts {
         store: DraftStore = .standard(),
         remote: (any DraftRemote)?,
         captures: CaptureStore? = nil,
+        draftList: DraftList? = nil,
         idleDelay: Duration = .seconds(60),
         saveDelay: Duration = .milliseconds(500),
         live: (any LiveCheck)? = URLSessionLiveCheck(),
@@ -61,12 +69,14 @@ final class Drafts {
     ) {
         self.store = store
         self.captures = captures
+        self.draftList = draftList
         syncer = remote.map { DraftSyncer(remote: $0, images: store, now: now) }
         publisher = remote.map { Publisher(remote: $0, images: store, live: live, now: now) }
         self.idleDelay = idleDelay
         self.saveDelay = saveDelay
         self.now = now
         drafts = store.loadAll()
+        writeDraftList()
     }
 
     func draft(_ id: Draft.ID) -> Draft? {
@@ -164,6 +174,33 @@ final class Drafts {
             if let draft = draft(id) { try? store.save(draft) }
         }
         unsaved.removeAll()
+        writeDraftList()
+    }
+
+    // MARK: Sharing the list with the extensions
+
+    private func scheduleDraftListWrite() {
+        guard draftList != nil, draftListTask == nil else { return }
+        draftListTask = Task { [weak self, saveDelay] in
+            try? await Task.sleep(for: saveDelay)
+            self?.draftListTask = nil
+            self?.writeDraftList()
+        }
+    }
+
+    /// Writes the drafts the extensions can add to (all but published ones), newest first.
+    func writeDraftList() {
+        guard let draftList else { return }
+        let summaries = drafts.filter { !$0.isMerged }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .map { DraftSummary(id: $0.id, title: $0.displayTitle, kind: $0.layout.captureKind, updatedAt: $0.updatedAt) }
+        guard summaries != listedDrafts else { return }
+        do {
+            try draftList.write(summaries)
+            listedDrafts = summaries
+        } catch {
+            // The next change tries again.
+        }
     }
 
     // MARK: Syncing
@@ -266,6 +303,15 @@ final class Drafts {
     func adoptImported(_ draft: Draft) {
         guard self.draft(draft.id) == nil else { return }
         drafts.insert(draft, at: 0)
+    }
+
+    /// Takes a draft a capture was appended to ("Add to draft …"). It's already saved; it syncs
+    /// after the usual idle delay, or with the caller's next `syncAllDirty()`.
+    func adoptAppended(_ draft: Draft) {
+        guard let index = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
+        drafts[index] = draft
+        unsaved.remove(draft.id)
+        scheduleIdleSync(draft.id)
     }
 
     // MARK: Editing published posts
@@ -392,6 +438,17 @@ final class Drafts {
         drafts.removeAll { $0.id == id }
         try? store.delete(id)
         if selection == id { selection = nil }
+    }
+}
+
+extension PostLayout {
+    /// How the extensions name it.
+    var captureKind: PendingCapture.Kind {
+        switch self {
+        case .linkPost: .linkPost
+        case .micro: .note
+        case .post, .other: .post
+        }
     }
 }
 
