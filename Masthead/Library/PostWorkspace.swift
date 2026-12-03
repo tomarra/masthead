@@ -10,6 +10,8 @@ struct PostWorkspace<Editor: View>: View {
     let text: String
     /// The repo path or filename, for the preview's date fallback.
     let filename: String
+    /// A draft's images that aren't on the site yet, by filename.
+    var localImages: [String: URL] = [:]
     @ViewBuilder let editor: () -> Editor
 
     enum Pane: String, CaseIterable, Identifiable {
@@ -88,7 +90,7 @@ struct PostWorkspace<Editor: View>: View {
         if let parsed = try? Post(parsing: previewText ?? text) {
             let html = PostPage(post: parsed, filename: filename)
                 .document(styles: styles, appearance: colorScheme == .dark ? .dark : .light)
-            PreviewView(html: html)
+            PreviewView(html: html, localImages: localImages)
                 .frame(maxWidth: phoneWidth ? 390 : .infinity)
                 .frame(maxWidth: .infinity)
                 .background(.background.secondary)

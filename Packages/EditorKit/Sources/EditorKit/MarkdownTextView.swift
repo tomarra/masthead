@@ -21,7 +21,67 @@ public struct MarkdownTextView: View {
     }
 
     public var body: some View {
-        TextViewRepresentable(text: text, onChange: nil, fontSize: fontSize)
+        TextViewRepresentable(text: text, onChange: nil, fontSize: fontSize, proxy: nil)
+    }
+}
+
+/// Inserts text at an editor's cursor as if typed, so it joins the undo stack. Hold one in `@State`
+/// and pass it to `MarkdownEditor`.
+@MainActor
+public final class MarkdownEditorProxy {
+    #if os(macOS)
+    weak var textView: NSTextView?
+    #else
+    weak var textView: UITextView?
+    #endif
+
+    public init() {}
+
+    /// Inserts a block (an image, say) as its own paragraph at the cursor, replacing any selection,
+    /// adding only the blank lines it needs. A cursor in the front matter (or never placed) means the end.
+    /// Returns false when no editor is on screen; use `appendingBlock` on the text then.
+    @discardableResult
+    public func insertBlock(_ block: String) -> Bool {
+        guard let textView, textView.window != nil else { return false }
+        #if os(macOS)
+        let text = textView.string as NSString
+        let range = Self.insertionRange(textView.selectedRange(), in: text)
+        let insertion = Self.padded(block, before: text.substring(to: range.location), after: text.substring(from: NSMaxRange(range)))
+        textView.insertText(insertion, replacementRange: range)
+        return true
+        #else
+        let text = (textView.text ?? "") as NSString
+        let range = Self.insertionRange(textView.selectedRange, in: text)
+        let insertion = Self.padded(block, before: text.substring(to: range.location), after: text.substring(from: NSMaxRange(range)))
+        guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+              let end = textView.position(from: start, offset: range.length),
+              let textRange = textView.textRange(from: start, to: end) else { return false }
+        textView.replace(textRange, withText: insertion)
+        textView.delegate?.textViewDidChange?(textView)
+        return true
+        #endif
+    }
+
+    /// The text with the block added as a paragraph at the end.
+    public static func appendingBlock(_ block: String, to text: String) -> String {
+        text + padded(block, before: text, after: "")
+    }
+
+    /// The selection, or the end of the text when the selection starts inside the front matter.
+    static func insertionRange(_ selection: NSRange, in text: NSString) -> NSRange {
+        let end = NSRange(location: text.length, length: 0)
+        guard NSMaxRange(selection) <= text.length else { return end }
+        guard text.hasPrefix("---\n") else { return selection }
+        let close = text.range(of: "\n---\n", range: NSRange(location: 3, length: text.length - 3))
+        let bodyStart = close.location == NSNotFound ? text.length : NSMaxRange(close)
+        return selection.location < bodyStart ? end : selection
+    }
+
+    /// The block with the newlines that put it on its own paragraph between `before` and `after`.
+    static func padded(_ block: String, before: String, after: String) -> String {
+        let prefix = before.isEmpty || before.hasSuffix("\n\n") ? "" : before.hasSuffix("\n") ? "\n" : "\n\n"
+        let suffix = after.hasPrefix("\n\n") ? "" : after.hasPrefix("\n") || after.isEmpty ? "\n" : "\n\n"
+        return prefix + block + suffix
     }
 }
 
@@ -30,14 +90,16 @@ public struct MarkdownTextView: View {
 public struct MarkdownEditor: View {
     @Binding var text: String
     let fontSize: CGFloat
+    let proxy: MarkdownEditorProxy?
 
-    public init(text: Binding<String>, fontSize: CGFloat = 14) {
+    public init(text: Binding<String>, fontSize: CGFloat = 14, proxy: MarkdownEditorProxy? = nil) {
         _text = text
         self.fontSize = fontSize
+        self.proxy = proxy
     }
 
     public var body: some View {
-        TextViewRepresentable(text: text, onChange: { text = $0 }, fontSize: fontSize)
+        TextViewRepresentable(text: text, onChange: { text = $0 }, fontSize: fontSize, proxy: proxy)
     }
 }
 
@@ -141,6 +203,7 @@ private struct TextViewRepresentable: NSViewRepresentable {
     let text: String
     let onChange: ((String) -> Void)?
     let fontSize: CGFloat
+    let proxy: MarkdownEditorProxy?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -163,10 +226,12 @@ private struct TextViewRepresentable: NSViewRepresentable {
         textView.smartInsertDeleteEnabled = false
         textView.isContinuousSpellCheckingEnabled = onChange != nil
         textView.delegate = context.coordinator
+        proxy?.textView = textView
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        proxy?.textView = scroll.documentView as? NSTextView
         context.coordinator.onChange = onChange
         context.coordinator.fontSize = fontSize
         guard let textView = scroll.documentView as? NSTextView, let storage = textView.textStorage else { return }
@@ -195,6 +260,7 @@ private struct TextViewRepresentable: UIViewRepresentable {
     let text: String
     let onChange: ((String) -> Void)?
     let fontSize: CGFloat
+    let proxy: MarkdownEditorProxy?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -212,10 +278,12 @@ private struct TextViewRepresentable: UIViewRepresentable {
         view.dataDetectorTypes = []
         view.keyboardDismissMode = .interactive
         view.delegate = context.coordinator
+        proxy?.textView = view
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        proxy?.textView = view
         context.coordinator.onChange = onChange
         context.coordinator.fontSize = fontSize
         view.isEditable = onChange != nil

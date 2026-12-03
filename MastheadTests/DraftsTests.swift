@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import GitHubKit
 import SiteKit
 import SyncEngine
@@ -101,5 +103,75 @@ struct DraftsTests {
         await drafts.sync(id)
         #expect(!drafts.canSync)
         #expect(drafts.draft(id)?.remote == nil)
+    }
+}
+
+@MainActor
+@Suite("Draft images")
+struct DraftImagesTests {
+    /// A 3000×2000 PNG, so the pipeline has to downscale it.
+    static func png() -> Data {
+        let context = CGContext(data: nil, width: 3000, height: 2000, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 3000, height: 2000))
+        let data = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        return data as Data
+    }
+
+    @Test("An added image is WebP on disk, previews locally, and commits once the text uses it")
+    func addAndSync() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Race Day", in: drafts, id)
+
+        let name = try await drafts.addImage(Self.png(), suggestedName: nil, to: id)
+        #expect(name == "Race-Day.webp")
+        let file = try #require(drafts.imageFiles(for: id)[name])
+        let bytes = try Data(contentsOf: file)
+        #expect(bytes.prefix(4) == Data("RIFF".utf8))
+
+        // Not referenced yet: the sync leaves it on the device.
+        await drafts.sync(id)
+        let branch = try #require(drafts.draft(id)?.remote?.branch)
+        #expect(github.files(on: branch)["images/posts/\(name)"] == nil)
+
+        let text = drafts.draft(id)!.text + "\n" + PostImage.markdown(filename: name, alt: "Finish") + "\n"
+        drafts.setText(text, for: id)
+        await drafts.sync(id)
+        #expect(github.files(on: branch)["images/posts/\(name)"] == String(decoding: bytes, as: UTF8.self))
+        #expect(drafts.draft(id)?.isDirty == false)
+
+        // A second image gets its own name.
+        let second = try await drafts.addImage(Self.png(), suggestedName: "Finish Line", to: id)
+        #expect(second == "Finish-Line.webp")
+        let third = try await drafts.addImage(Self.png(), suggestedName: nil, to: id)
+        #expect(third == "Race-Day-2.webp")
+    }
+
+    @Test("A cancelled image is forgotten; one the text uses is kept")
+    func discard() async throws {
+        let (drafts, _, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Notes", in: drafts, id)
+        let unused = try await drafts.addImage(Self.png(), suggestedName: "unused", to: id)
+        drafts.discardImage(unused, from: id)
+        #expect(drafts.draft(id)?.images == [])
+
+        let used = try await drafts.addImage(Self.png(), suggestedName: "used", to: id)
+        drafts.setText(drafts.draft(id)!.text + "![](/images/posts/\(used))\n", for: id)
+        drafts.discardImage(used, from: id)
+        #expect(drafts.draft(id)?.images == [used])
+    }
+
+    @Test("Something that isn't an image is refused")
+    func notAnImage() async {
+        let (drafts, _, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        await #expect(throws: (any Error).self) { try await drafts.addImage(Data("nope".utf8), suggestedName: nil, to: id) }
+        #expect(drafts.draft(id)?.images == [])
     }
 }

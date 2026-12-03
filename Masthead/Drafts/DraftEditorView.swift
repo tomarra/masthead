@@ -14,6 +14,7 @@ struct DraftEditorView: View {
     @State private var inspector = InspectorVisibility()
     @State private var confirmsDelete = false
     @State private var showsCompare = false
+    @State private var editorProxy = MarkdownEditorProxy()
 
     var body: some View {
         if let draft = drafts.draft(id) {
@@ -24,8 +25,10 @@ struct DraftEditorView: View {
     }
 
     private func editor(_ draft: Draft) -> some View {
-        PostWorkspace(styles: library.styles, text: draft.text, filename: draft.path.filename) {
-            MarkdownEditor(text: Binding(get: { drafts.draft(id)?.text ?? "" }, set: { drafts.setText($0, for: id) }))
+        PostWorkspace(styles: library.styles, text: draft.text, filename: draft.path.filename,
+                      localImages: drafts.imageFiles(for: id)) {
+            MarkdownEditor(text: Binding(get: { drafts.draft(id)?.text ?? "" }, set: { drafts.setText($0, for: id) }),
+                           proxy: editorProxy)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             DraftStatusBar(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync) {
@@ -74,6 +77,7 @@ struct DraftEditorView: View {
     @ToolbarContentBuilder
     private func toolbar(_ draft: Draft) -> some ToolbarContent {
         ToolbarItemGroup {
+            AddImageMenu(drafts: drafts, id: id, editor: editorProxy)
             if drafts.canSync {
                 Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
                     Task { await drafts.sync(id) }

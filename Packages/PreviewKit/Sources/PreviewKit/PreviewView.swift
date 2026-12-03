@@ -6,20 +6,68 @@ import WebKit
 public struct PreviewView: View {
     let html: String
     let baseURL: URL
+    let localImages: [String: URL]
 
-    public init(html: String, baseURL: URL = URL(string: "https://tomarra.com/")!) {
+    /// `localImages` maps `images/posts/` filenames to files on this device, for a draft's images
+    /// that aren't on the site yet.
+    public init(html: String, baseURL: URL = URL(string: "https://tomarra.com/")!, localImages: [String: URL] = [:]) {
         self.html = html
         self.baseURL = baseURL
+        self.localImages = localImages
     }
 
     public var body: some View {
-        WebView(html: html, baseURL: baseURL)
+        WebView(html: LocalImages.rewrite(html, filenames: localImages.keys), baseURL: baseURL, localImages: localImages)
     }
+}
+
+/// Serves a draft's images from disk through a custom scheme, since the site doesn't have them yet.
+enum LocalImages {
+    static let scheme = "masthead-image"
+
+    /// Points `src="/images/posts/<name>"` (and `href`, single quotes) at the local scheme for each name.
+    static func rewrite(_ html: String, filenames: some Collection<String>) -> String {
+        var html = html
+        for name in filenames {
+            for quote in ["\"", "'"] {
+                html = html.replacingOccurrences(of: "\(quote)/images/posts/\(name)\(quote)",
+                                                 with: "\(quote)\(scheme)://local/\(name)\(quote)")
+            }
+        }
+        return html
+    }
+}
+
+@MainActor
+final class LocalImageHandler: NSObject, WKURLSchemeHandler {
+    var files: [String: URL] = [:]
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url, let file = files[url.lastPathComponent],
+              let data = try? Data(contentsOf: file) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        task.didReceive(URLResponse(url: url, mimeType: "image/webp", expectedContentLength: data.count, textEncodingName: nil))
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }
 
 @MainActor
 final class PreviewCoordinator: NSObject, WKNavigationDelegate {
     var lastHTML: String?
+    let images = LocalImageHandler()
+
+    func makeWebView() -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(images, forURLScheme: LocalImages.scheme)
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = self
+        return view
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
@@ -61,16 +109,16 @@ final class PreviewCoordinator: NSObject, WKNavigationDelegate {
 private struct WebView: NSViewRepresentable {
     let html: String
     let baseURL: URL
+    let localImages: [String: URL]
 
     func makeCoordinator() -> PreviewCoordinator { PreviewCoordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        view.navigationDelegate = context.coordinator
-        return view
+        context.coordinator.makeWebView()
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.images.files = localImages
         context.coordinator.load(html, baseURL: baseURL, into: view)
     }
 }
@@ -78,17 +126,18 @@ private struct WebView: NSViewRepresentable {
 private struct WebView: UIViewRepresentable {
     let html: String
     let baseURL: URL
+    let localImages: [String: URL]
 
     func makeCoordinator() -> PreviewCoordinator { PreviewCoordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        view.navigationDelegate = context.coordinator
+        let view = context.coordinator.makeWebView()
         view.isOpaque = false
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.images.files = localImages
         context.coordinator.load(html, baseURL: baseURL, into: view)
     }
 }

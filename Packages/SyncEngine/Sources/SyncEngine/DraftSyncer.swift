@@ -26,13 +26,29 @@ extension GitHubClient: DraftRemote {}
 /// succeeded first (a created branch, a landed commit), so nothing is repeated next time.
 public struct DraftSyncer: Sendable {
     let remote: any DraftRemote
+    let images: (any DraftImageSource)?
     let base: String
     let now: @Sendable () -> Date
 
-    public init(remote: any DraftRemote, base: String = Site.defaultBranch, now: @escaping @Sendable () -> Date = { .now }) {
+    public init(remote: any DraftRemote, images: (any DraftImageSource)? = nil, base: String = Site.defaultBranch,
+                now: @escaping @Sendable () -> Date = { .now }) {
         self.remote = remote
+        self.images = images
         self.base = base
         self.now = now
+    }
+
+    public enum SyncError: Error, Equatable, LocalizedError {
+        /// A new image's filename is already used on the site; committing would replace that file.
+        case imageExistsOnSite(String)
+        case imageMissing(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .imageExistsOnSite(let name): "The site already has an image named \(name). Remove it from the draft and add it again to get a new name."
+            case .imageMissing(let name): "The image \(name) is missing from this device. Remove it from the draft and add it again."
+            }
+        }
     }
 
     static let pullRequestBody = "Drafted in Masthead."
@@ -92,14 +108,27 @@ public struct DraftSyncer: Sendable {
         case (_, false): "Rename to \(path.filename)"
         }
         let text = draft.text
+        let synced = Set(draft.syncedImages)
+        let newImages = draft.imagesToCommit.filter { !synced.contains($0) }
+        let removedImages = draft.imagesToRemove
+        var additions = [FileAddition(path: path.repoPath, text: text)]
+        for name in newImages {
+            // A new image must not replace one a published post uses.
+            if try await remote.blob(ref: base, path: PostImage.repoPath(name)) != nil {
+                throw SyncError.imageExistsOnSite(name)
+            }
+            guard let data = try? images?.imageData(name, for: draft.id) else { throw SyncError.imageMissing(name) }
+            additions.append(FileAddition(path: PostImage.repoPath(name), contents: data))
+        }
         let commit = try await remote.commit(
             to: state.branch, expectedHeadOid: state.headOid, headline: headline, body: nil,
-            additions: [FileAddition(path: path.repoPath, text: text)], deletions: deletions
+            additions: additions, deletions: deletions + removedImages.map(PostImage.repoPath)
         )
         state.headOid = commit.oid
         state.path = path.repoPath
         draft.remote = state
         draft.syncedText = text
+        draft.syncedImages = synced.subtracting(removedImages).union(newImages).sorted()
     }
 
     private func ensurePullRequest(_ draft: inout Draft) async throws {
@@ -132,17 +161,20 @@ public struct DraftSyncer: Sendable {
     private func loadConflict(into draft: inout Draft) async throws {
         guard var state = draft.remote else { return }
         let head = try await remote.branchHead(state.branch)
-        let path = try await postPath(onBranch: state, head: head)
-        let theirs = try await remote.blob(ref: head, path: path)?.text ?? ""
-        if theirs == draft.text, path == draft.path.repoPath {
+        let files = try await branchFiles(state, head: head)
+        let theirs = try await remote.blob(ref: head, path: files.post)?.text ?? ""
+        let theirImages = files.images ?? draft.syncedImages
+        if theirs == draft.text, files.post == draft.path.repoPath,
+           Set(draft.imagesToCommit).isSubset(of: theirImages), draft.imagesToRemove.allSatisfy({ !theirImages.contains($0) }) {
             state.headOid = head
-            state.path = path
+            state.path = files.post
             draft.remote = state
             draft.syncedText = theirs
+            draft.syncedImages = theirImages
             draft.syncError = nil
             draft.syncedAt = now()
         } else {
-            draft.conflict = Draft.Conflict(text: theirs, headOid: head, path: path)
+            draft.conflict = Draft.Conflict(text: theirs, headOid: head, path: files.post, images: files.images)
         }
     }
 
@@ -156,6 +188,7 @@ public struct DraftSyncer: Sendable {
         state.path = conflict.path
         draft.remote = state
         draft.syncedText = conflict.text
+        draft.syncedImages = conflict.images ?? draft.syncedImages
         draft.conflict = nil
         draft.syncError = nil
         return draft
@@ -165,7 +198,7 @@ public struct DraftSyncer: Sendable {
     public static func useTheirs(_ draft: Draft, now: Date = .now) -> Draft {
         guard let conflict = draft.conflict else { return draft }
         var draft = draft
-        draft.adopt(text: conflict.text, headOid: conflict.headOid, path: conflict.path)
+        draft.adopt(text: conflict.text, headOid: conflict.headOid, path: conflict.path, images: conflict.images ?? draft.syncedImages)
         draft.updatedAt = now
         draft.syncError = nil
         return draft
@@ -207,9 +240,9 @@ public struct DraftSyncer: Sendable {
                     updated.remote?.pullRequest = .init(pr)
                 }
                 if pr.headSHA != state.headOid, !draft.isDirty, draft.conflict == nil {
-                    let path = try await postPath(onBranch: state, head: pr.headSHA, pullRequest: pr.number)
-                    if let text = try await remote.blob(ref: pr.headSHA, path: path)?.text {
-                        updated.adopt(text: text, headOid: pr.headSHA, path: path)
+                    let files = try await branchFiles(state, head: pr.headSHA, pullRequest: pr.number)
+                    if let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text {
+                        updated.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? draft.syncedImages)
                         updated.updatedAt = now()
                     }
                 }
@@ -237,11 +270,11 @@ public struct DraftSyncer: Sendable {
         let known = Set(drafts.compactMap(\.remote?.branch))
         for pr in open where !known.contains(pr.headRef) {
             let state = Draft.Remote(branch: pr.headRef, headOid: pr.headSHA, pullRequest: .init(pr))
-            guard let path = try? await postPath(onBranch: state, head: pr.headSHA, pullRequest: pr.number),
-                  let text = try await remote.blob(ref: pr.headSHA, path: path)?.text
+            guard let files = try? await branchFiles(state, head: pr.headSHA, pullRequest: pr.number),
+                  let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text
             else { continue }
             var draft = Draft(text: text, createdAt: now(), remote: state)
-            draft.adopt(text: text, headOid: pr.headSHA, path: path)
+            draft.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? [])
             draft.syncedAt = now()
             result.adopted.append(draft)
         }
@@ -257,16 +290,20 @@ public struct DraftSyncer: Sendable {
         try await remote.deleteBranch(state.branch)
     }
 
-    /// The post file on a branch: from the PR's file list when there is one, else where it was last seen.
-    private func postPath(onBranch state: Draft.Remote, head: String, pullRequest: Int? = nil) async throws -> String {
+    /// The post file on a branch and the `images/posts/` files it adds: from the PR's file list when
+    /// there is one, else the post where it was last seen and nil images (unknown).
+    private func branchFiles(_ state: Draft.Remote, head: String, pullRequest: Int? = nil) async throws -> (post: String, images: [String]?) {
         if let number = pullRequest ?? state.pullRequest?.number {
             let files = try await remote.pullRequestFiles(number: number)
+            let images = files.filter { $0.hasPrefix(PostImage.directory + "/") }
+                .map { String($0.dropFirst(PostImage.directory.count + 1)) }.sorted()
             if let post = files.first(where: { PostPath(path: $0) != nil && $0.hasPrefix(PostPath.directory + "/") }) {
-                return post
+                return (post, images)
             }
+            if let path = state.path { return (path, images) }
         }
         guard let path = state.path else { throw GitHubError.unexpectedResponse("no post file on \(state.branch)") }
-        return path
+        return (path, nil)
     }
 
     static func describe(_ error: any Error) -> String {
@@ -285,9 +322,10 @@ public struct DraftSyncer: Sendable {
 
 extension Draft {
     /// Takes a version from GitHub as the current text, already synced.
-    mutating func adopt(text: String, headOid: String, path: String) {
+    mutating func adopt(text: String, headOid: String, path: String, images branchImages: [String]) {
         self.text = text
         syncedText = text
+        syncedImages = branchImages
         remote?.headOid = headOid
         remote?.path = path
         conflict = nil

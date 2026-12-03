@@ -1,5 +1,6 @@
 import Foundation
 import GitHubKit
+import MediaKit
 import Observation
 import SiteKit
 import SyncEngine
@@ -46,7 +47,7 @@ final class Drafts {
         now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
-        syncer = remote.map { DraftSyncer(remote: $0, now: now) }
+        syncer = remote.map { DraftSyncer(remote: $0, images: store, now: now) }
         self.idleDelay = idleDelay
         self.saveDelay = saveDelay
         self.now = now
@@ -77,6 +78,39 @@ final class Drafts {
     /// A slug typed by hand; empty goes back to following the title.
     func setSlug(_ slug: String, for id: Draft.ID) {
         edit(id) { $0.customSlug = slug.isEmpty ? nil : slug }
+    }
+
+    // MARK: Images
+
+    /// Converts a picked image to a site-ready WebP (downscaled, metadata stripped) off the main
+    /// thread, saves it with the draft, and returns its filename for the markdown. It isn't committed
+    /// until the text references it.
+    func addImage(_ data: Data, suggestedName: String?, to id: Draft.ID) async throws -> String {
+        guard let draft = draft(id) else { throw CocoaError(.fileNoSuchFile) }
+        let processed = try await Task.detached(priority: .userInitiated) { try ImagePipeline.process(data) }.value
+        let stem = suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? (draft.slug.isEmpty ? "image" : draft.slug)
+        // Read the draft again: another image may have been added while this one encoded.
+        let filename = (self.draft(id) ?? draft).newImageFilename(stem: stem)
+        try store.saveImage(processed.webPData, filename: filename, for: id)
+        edit(id) { $0.images.append(filename) }
+        return filename
+    }
+
+    /// Forgets an image that was added but never used, such as when its details sheet is cancelled.
+    func discardImage(_ filename: String, from id: Draft.ID) {
+        guard let draft = draft(id), !draft.syncedImages.contains(filename),
+              let post = draft.post, !PostImage.referencedFilenames(in: post).contains(filename) else { return }
+        edit(id) { $0.images.removeAll { $0 == filename } }
+    }
+
+    /// The draft's images on disk, keyed by filename, for the preview.
+    func imageFiles(for id: Draft.ID) -> [String: URL] {
+        guard let draft = draft(id) else { return [:] }
+        var files: [String: URL] = [:]
+        for name in draft.images {
+            files[name] = store.imageFileURL(name, for: id)
+        }
+        return files
     }
 
     private func edit(_ id: Draft.ID, _ change: (inout Draft) -> Void) {
