@@ -31,10 +31,29 @@ final class PreviewCoordinator: NSObject, WKNavigationDelegate {
         return .cancel
     }
 
+    /// Where the page was scrolled before a reload, restored once the new page loads.
+    private var pendingScroll: Double?
+
     func load(_ html: String, baseURL: URL, into webView: WKWebView) {
         guard html != lastHTML else { return }
+        let isReload = lastHTML != nil
         lastHTML = html
-        webView.loadHTMLString(html, baseURL: baseURL)
+        guard isReload else {
+            webView.loadHTMLString(html, baseURL: baseURL)
+            return
+        }
+        // Editing reloads the page often; keep the reader's place.
+        Task {
+            pendingScroll = try? await webView.evaluateJavaScript("window.scrollY") as? Double
+            guard html == lastHTML else { return }
+            webView.loadHTMLString(html, baseURL: baseURL)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let y = pendingScroll, y > 0 else { return }
+        pendingScroll = nil
+        webView.evaluateJavaScript("window.scrollTo(0, \(y))")
     }
 }
 

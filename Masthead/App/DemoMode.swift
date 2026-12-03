@@ -10,8 +10,12 @@ import SyncEngine
 ///       xcrun simctl launch booted com.tomarra.masthead
 ///
 /// `MASTHEAD_DEMO_OPEN=<slug>` opens that post, and `MASTHEAD_DEMO_PANE=preview` starts on the preview.
+/// `MASTHEAD_DEMO_DRAFT=<slug>` opens that post as a new draft.
+/// Drafts sync to an in-memory GitHub that starts empty each launch.
 enum DemoMode {
     static var openSlug: String? { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_OPEN"] }
+    /// `MASTHEAD_DEMO_DRAFT=<slug>` starts a draft from that post's text and opens it.
+    static var draftSlug: String? { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_DRAFT"] }
     static var startsOnPreview: Bool { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_PANE"] == "preview" }
 
     static var postsDirectory: URL? {
@@ -27,6 +31,16 @@ enum DemoMode {
             cache: BlobCache(directory: scratch.appending(path: "blobs")),
             store: PostIndexStore(url: scratch.appending(path: "index.json"))
         )
+    }
+}
+
+extension DemoMode {
+    /// Demo drafts sync to an in-memory GitHub, so the editor shows real sync states. Both start empty
+    /// each launch.
+    @MainActor
+    static func drafts() -> Drafts {
+        let scratch = URL.temporaryDirectory.appending(path: "masthead-demo-drafts-\(UUID().uuidString)")
+        return Drafts(store: DraftStore(directory: scratch), remote: InMemoryGitHub(), idleDelay: .seconds(5))
     }
 }
 

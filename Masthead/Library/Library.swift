@@ -10,6 +10,7 @@ import SyncEngine
 @Observable
 final class Library {
     enum Section: Hashable {
+        case drafts
         case published
         case kind(PostFilter.Kind)
         case tag(String)
@@ -48,7 +49,7 @@ final class Library {
     var filter: PostFilter {
         var filter = PostFilter(search: search)
         switch section {
-        case .published: break
+        case .drafts, .published: break
         case .kind(let kind): filter.kind = kind
         case .tag(let tag): filter.tag = tag
         case .year(let year): filter.year = year

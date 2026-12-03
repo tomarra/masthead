@@ -192,11 +192,60 @@ public actor GitHubClient {
         }
     }
 
-    /// Opens a pull request; drafts by default.
+    /// Opens a pull request; drafts by default. Fails with `.pullRequestExists` when `head` already has an open one.
     public func openPullRequest(title: String, head: String, base: String = "main", body: String? = nil, draft: Bool = true) async throws -> PullRequest {
         struct Body: Encodable { let title: String; let head: String; let base: String; let body: String?; let draft: Bool }
-        let (data, _) = try await rest("POST", repoPath("/pulls"), json: Body(title: title, head: head, base: base, body: body, draft: draft))
+        do {
+            let (data, _) = try await rest("POST", repoPath("/pulls"), json: Body(title: title, head: head, base: base, body: body, draft: draft))
+            return try decode(PullRequestResponse.self, data).pullRequest
+        } catch GitHubError.http(422, let message) where message.localizedCaseInsensitiveContains("already exists") {
+            throw GitHubError.pullRequestExists
+        }
+    }
+
+    /// Renames a pull request, for when the post's title changes.
+    public func updatePullRequest(number: Int, title: String) async throws -> PullRequest {
+        struct Body: Encodable { let title: String }
+        let (data, _) = try await rest("PATCH", repoPath("/pulls/\(number)"), json: Body(title: title))
         return try decode(PullRequestResponse.self, data).pullRequest
+    }
+
+    /// Closes a pull request without merging it.
+    public func closePullRequest(number: Int) async throws -> PullRequest {
+        struct Body: Encodable { let state = "closed" }
+        let (data, _) = try await rest("PATCH", repoPath("/pulls/\(number)"), json: Body())
+        return try decode(PullRequestResponse.self, data).pullRequest
+    }
+
+    /// Deletes a branch. Deleting one that's already gone is not an error.
+    public func deleteBranch(_ branch: String) async throws {
+        do {
+            _ = try await rest("DELETE", repoPath("/git/refs/heads/\(Self.escapeRef(branch))"))
+        } catch GitHubError.http(422, _) {
+            // "Reference does not exist"
+        } catch GitHubError.notFound {
+        }
+    }
+
+    // MARK: Pull requests
+
+    /// Open pull requests against `base`, newest first. One page of 100 is plenty for one person's site.
+    public func openPullRequests(base: String = "main") async throws -> [PullRequest] {
+        let (data, _) = try await rest("GET", repoPath("/pulls?state=open&base=\(base)&per_page=100"))
+        return try decode([PullRequestResponse].self, data).map(\.pullRequest)
+    }
+
+    /// One pull request, including whether it was merged.
+    public func pullRequest(number: Int) async throws -> PullRequest {
+        let (data, _) = try await rest("GET", repoPath("/pulls/\(number)"))
+        return try decode(PullRequestResponse.self, data).pullRequest
+    }
+
+    /// Paths a pull request adds or changes. Removed files are left out.
+    public func pullRequestFiles(number: Int) async throws -> [String] {
+        struct File: Decodable { let filename: String; let status: String }
+        let (data, _) = try await rest("GET", repoPath("/pulls/\(number)/files?per_page=100"))
+        return try decode([File].self, data).filter { $0.status != "removed" }.map(\.filename)
     }
 
     // MARK: Transport
@@ -270,9 +319,15 @@ public actor GitHubClient {
 
     // MARK: Parsing helpers
 
+    /// The top-level message plus any detail messages, as in a 422's `errors: [{message}]`.
     static func errorMessage(_ data: Data) -> String {
-        struct E: Decodable { let message: String }
-        return (try? JSONDecoder().decode(E.self, from: data).message) ?? String(decoding: data.prefix(200), as: UTF8.self)
+        struct Detail: Decodable { let message: String? }
+        struct E: Decodable { let message: String; let errors: [Detail]? }
+        guard let error = try? JSONDecoder().decode(E.self, from: data) else {
+            return String(decoding: data.prefix(200), as: UTF8.self)
+        }
+        let details = (error.errors ?? []).compactMap(\.message)
+        return ([error.message] + details).joined(separator: ": ")
     }
 
     static func parseRateLimit(_ response: HTTPURLResponse) -> RateLimit? {
@@ -318,12 +373,16 @@ private struct PullRequestResponse: Decodable {
     let node_id: String
     let html_url: URL
     let title: String
+    let state: String
     let draft: Bool?
+    /// Lists leave out `merged`, but every shape has `merged_at`.
+    let merged_at: String?
     let head: Ref
     let base: Ref
 
     var pullRequest: PullRequest {
-        PullRequest(number: number, nodeID: node_id, htmlURL: html_url, title: title, isDraft: draft ?? false,
-                    headRef: head.ref, headSHA: head.sha, baseRef: base.ref)
+        let state: PullRequest.State = merged_at != nil ? .merged : (self.state == "open" ? .open : .closed)
+        return PullRequest(number: number, nodeID: node_id, htmlURL: html_url, title: title, state: state,
+                           isDraft: draft ?? false, headRef: head.ref, headSHA: head.sha, baseRef: base.ref)
     }
 }

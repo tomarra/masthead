@@ -10,12 +10,15 @@ Recorded from the live API against `tomarra/tomarra.github.io` at `3591926` (rea
 - `blobs-batch.json`: GraphQL aliased `repository.object(oid:)` lookups, one oid missing
 - `repo.json`: `GET /repos/{o}/{r}`, trimmed to the fields the app reads
 - `unauthorized.json`: any REST call with a bad token
+- `pull-merged.json`, `pull-files.json`: `GET /repos/{o}/{r}/pulls/100` and its `/files`, trimmed (recorded at PR #100)
 
 Written by hand from GitHub's documented response shapes, because recording them would change the
 site repo (branches, commits, PRs):
 
 - `create-ref.json`, `create-ref-exists.json`: `POST /repos/{o}/{r}/git/refs`
 - `commit.json`, `commit-stale.json`: GraphQL `createCommitOnBranch`
-- `pull-create.json`: `POST /repos/{o}/{r}/pulls`, trimmed
+- `pull-create.json`, `pull-create-exists.json`: `POST /repos/{o}/{r}/pulls`, trimmed
+- `pulls-open.json`: `GET /repos/{o}/{r}/pulls?state=open`, one draft post PR and one Dependabot PR
+- `pull-update.json`, `pull-close.json`: `PATCH /repos/{o}/{r}/pulls/{n}` (title; state closed)
 
 Re-record the hand-written ones against a scratch repo once one exists, and check the shapes still match.

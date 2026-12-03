@@ -56,3 +56,44 @@ public struct PostIndexStore: Sendable {
         try JSONEncoder().encode(index).write(to: url, options: .atomic)
     }
 }
+
+/// Drafts on disk, one JSON file each. Unlike the caches above this isn't disposable: a draft that
+/// hasn't synced yet exists only here, so it lives in Application Support, not Caches.
+public struct DraftStore: Sendable {
+    public let directory: URL
+
+    public init(directory: URL) {
+        self.directory = directory
+    }
+
+    public static func standard() -> DraftStore {
+        DraftStore(directory: URL.applicationSupportDirectory.appending(path: "Masthead/Drafts", directoryHint: .isDirectory))
+    }
+
+    /// Every readable draft, most recently edited first. A file that won't decode is skipped, not deleted.
+    public func loadAll() -> [Draft] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path())) ?? []
+        let decoder = JSONDecoder()
+        return names.filter { $0.hasSuffix(".json") }.compactMap { name in
+            (try? Data(contentsOf: directory.appending(path: name))).flatMap { try? decoder.decode(Draft.self, from: $0) }
+        }
+        .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    public func save(_ draft: Draft) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(draft).write(to: url(for: draft.id), options: .atomic)
+    }
+
+    public func delete(_ id: Draft.ID) throws {
+        let url = url(for: id)
+        guard FileManager.default.fileExists(atPath: url.path()) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
+    private func url(for id: Draft.ID) -> URL {
+        directory.appending(path: "\(id.uuidString).json")
+    }
+}
