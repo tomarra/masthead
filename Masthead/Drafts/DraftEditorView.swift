@@ -8,12 +8,18 @@ struct DraftEditorView: View {
     let library: Library
     let drafts: Drafts
     let id: Draft.ID
+    /// True in a draft's own window, which has no "Open in New Window".
+    var isOwnWindow = false
 
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @AppStorage(Preferences.editorFontSizeKey) private var fontSize = Preferences.defaultEditorFontSize
+    @FocusState private var focusedField: DraftField?
     @State private var inspector = InspectorVisibility()
-    @State private var pendingDelete: Draft.ID?
+    @State private var pendingDelete: Set<Draft.ID> = []
     @State private var images = ImageImport()
     @State private var showsCompare = false
     @State private var editorProxy = MarkdownEditorProxy()
@@ -33,19 +39,33 @@ struct DraftEditorView: View {
         PostWorkspace(styles: library.styles, text: draft.text, filename: draft.path.filename,
                       localImages: drafts.imageFiles(for: id)) {
             if draft.isMerged {
-                MarkdownTextView(text: draft.text)
+                MarkdownTextView(text: draft.text, fontSize: fontSize)
             } else {
                 MarkdownEditor(text: Binding(get: { drafts.draft(id)?.text ?? "" }, set: { drafts.setText($0, for: id) }),
+                               fontSize: fontSize,
                                proxy: editorProxy,
-                               flaggedWords: Set(drafts.statuses[id]?.spelling.map(\.issue.word) ?? []))
+                               flaggedWords: Set(drafts.statuses[id]?.spelling.map(\.issue.word) ?? []),
+                               // Drop an image from Finder or paste a screenshot: it's converted like Add Image.
+                               imageIntake: images.intake(drafts: drafts, id: id))
             }
         }
+        #if os(macOS)
+        .focusSection()
+        #endif
         .safeAreaInset(edge: .top, spacing: 0) {
-            DraftStatusBar(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync,
-                           publishStatus: drafts.statuses[id], compare: { showsCompare = true }, publish: { showsPublish = true })
+            let status = DraftStatusBar(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync,
+                                        publishStatus: drafts.statuses[id], compare: { showsCompare = true }, publish: showPublish)
+            // In a draft's own Mac window the usual "Draft PR #101 · synced" is the window's subtitle,
+            // and the bar is for what needs attention. The main window's split view shows no detail
+            // subtitle, so the bar stays there.
+            if !(Self.isMac && isOwnWindow) || status.needsAttention { status }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(draft) }
         .navigationTitle(draft.layout == .micro ? "Note" : draft.title ?? "Untitled")
+        #if os(macOS)
+        .navigationSubtitle(DraftStatusBar.summary(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync,
+                                                   publishStatus: drafts.statuses[id]))
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -56,11 +76,32 @@ struct DraftEditorView: View {
         .onChange(of: model.publishRequest, initial: true) { _, request in
             guard request == id else { return }
             model.publishRequest = nil
-            if canPublish(draft) { showsPublish = true }
+            if canPublish(draft) { showPublish() }
+        }
+        // "Fix in Editor" from the Publish window.
+        .onChange(of: model.fixRequest, initial: true) { _, request in
+            guard let request, request.draft == id else { return }
+            model.fixRequest = nil
+            Task { @MainActor in editorProxy.select(word: request.word) }
         }
         .inspector(isPresented: inspector.binding(wide: sizeClass != .compact)) {
-            DraftInspector(drafts: drafts, draft: draft, knownTags: library.index.tagCounts.map(\.tag))
+            DraftInspector(drafts: drafts, draft: draft, knownTags: library.index.tagCounts.map(\.tag), focus: $focusedField)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
+                #if os(macOS)
+                .focusSection()
+                // Esc in the inspector goes back to the text.
+                .onExitCommand { focusedField = nil; editorProxy.focus() }
+                #endif
+        }
+        // A new draft starts where its first words go: the title, or the body of a note.
+        .task(id: id) {
+            guard !draft.hasContent, draft.remote == nil, !draft.isEdit else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+            if draft.layout != .micro, inspector.binding(wide: sizeClass != .compact).wrappedValue {
+                focusedField = .title
+            } else {
+                editorProxy.focus()
+            }
         }
         .imageImport(images, drafts: drafts, id: id, editor: editorProxy)
         .sheet(isPresented: $showsCompare) {
@@ -115,10 +156,11 @@ struct DraftEditorView: View {
     private func actions(_ draft: Draft) -> DraftActions {
         DraftActions(
             sync: canSync(draft) ? { Task { await drafts.sync(id) } } : nil,
-            publish: canPublish(draft) ? { showsPublish = true } : nil,
+            publish: canPublish(draft) ? { showPublish() } : nil,
+            openInNewWindow: isOwnWindow || !supportsMultipleWindows ? nil : { openWindow(id: AppScene.draft, value: id) },
             openPullRequest: draft.remote?.pullRequest.map { pr in { openURL(pr.url) } },
             addImage: draft.isMerged || images.isProcessing ? nil : { images.importsFile = true },
-            delete: { pendingDelete = id })
+            delete: { pendingDelete = [id] })
     }
 
     /// Customizable on the Mac (View › Customize Toolbar…). Open Pull Request and Delete start hidden
@@ -144,7 +186,7 @@ struct DraftEditorView: View {
                 .help(draft.remote?.pullRequest.map { "Open draft PR #\($0.number) on GitHub" } ?? "Opens once the draft has synced")
             }
             ToolbarItem(id: "delete", showsByDefault: Self.showsSecondaryItems) {
-                Button("Delete Draft", systemImage: "trash", role: .destructive) { pendingDelete = id }
+                Button("Delete Draft", systemImage: "trash", role: .destructive) { pendingDelete = [id] }
                     .help("Delete this draft and close its draft PR")
             }
             ToolbarItem(id: "preview") {
@@ -164,40 +206,64 @@ struct DraftEditorView: View {
         let title = draft.publishing == nil ? "Publish…" : "Publish Status"
         #if os(macOS)
         // The one prominent action, as text, the way Mail's Send or Pages' Share stand out.
-        Button(title) { showsPublish = true }
+        Button(title, action: showPublish)
             .buttonStyle(.borderedProminent)
             .disabled(!canPublish(draft))
             .help("Mark the PR ready, watch the checks, merge and deploy (⇧⌘P)")
         #else
-        Button(title, systemImage: "paperplane") { showsPublish = true }
+        Button(title, systemImage: "paperplane", action: showPublish)
             .disabled(!canPublish(draft))
+        #endif
+    }
+
+    /// Publish opens in a window of its own on the Mac, so the editor stays usable while checks
+    /// run; a sheet elsewhere.
+    private func showPublish() {
+        #if os(macOS)
+        openWindow(id: AppScene.publish, value: id)
+        #else
+        showsPublish = true
         #endif
     }
 
     #if os(macOS)
     private static let showsSecondaryItems = false
+    private static let isMac = true
     #else
     private static let showsSecondaryItems = true
+    private static let isMac = false
     #endif
 }
 
 extension View {
-    /// Asks before deleting the draft in `pending`, saying what else goes with it.
-    func deleteDraftConfirmation(drafts: Drafts, pending: Binding<Draft.ID?>) -> some View {
-        let draft = pending.wrappedValue.flatMap(drafts.draft)
+    /// Asks before deleting the drafts in `pending`, saying what else goes with them. Cancel is the
+    /// default button, so Return never deletes.
+    func deleteDraftConfirmation(drafts: Drafts, pending: Binding<Set<Draft.ID>>) -> some View {
+        let selected = drafts.drafts.filter { pending.wrappedValue.contains($0.id) }
+        let title: String = selected.count == 1
+            ? "Delete “\(selected[0].displayTitle ?? "Untitled")”?"
+            : "Delete \(selected.count) drafts?"
+        let synced = selected.compactMap { $0.remote?.pullRequest?.number }
         return confirmationDialog(
-            draft.map { "Delete “\($0.displayTitle ?? "Untitled")”?" } ?? "Delete this draft?",
-            isPresented: Binding(get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }),
-            titleVisibility: .visible,
-            presenting: pending.wrappedValue
-        ) { id in
-            Button("Delete Draft", role: .destructive) { Task { await drafts.delete(id) } }
+            title,
+            isPresented: Binding(get: { !selected.isEmpty }, set: { if !$0 { pending.wrappedValue = [] } }),
+            titleVisibility: .visible
+        ) {
+            Button(selected.count == 1 ? "Delete Draft" : "Delete \(selected.count) Drafts", role: .destructive) {
+                let ids = selected.map(\.id)
+                Task { for id in ids { await drafts.delete(id) } }
+            }
             Button("Cancel", role: .cancel) {}
-        } message: { id in
-            if let pr = drafts.draft(id)?.remote?.pullRequest {
-                Text("This closes draft PR #\(pr.number) and deletes its branch.")
-            } else {
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            if selected.count == 1, let pr = synced.first {
+                Text("This closes draft PR #\(pr) and deletes its branch.")
+            } else if selected.count == 1 {
                 Text("It hasn't synced, so it exists only on this device.")
+            } else if synced.isEmpty {
+                Text("None of them has synced, so they exist only on this device.")
+            } else {
+                Text("This closes \(synced.map { "#\($0)" }.joined(separator: ", ")) and deletes their branches.")
             }
         }
     }
@@ -211,6 +277,30 @@ struct DraftStatusBar: View {
     var publishStatus: PublishStatus?
     let compare: () -> Void
     var publish: () -> Void = {}
+
+    /// What needs a look rather than being routine: a conflict, an error, something blocking sync,
+    /// syncing off, or a publish under way.
+    var needsAttention: Bool {
+        if !canSync || draft.conflict != nil || draft.syncError != nil || draft.syncBlocker != nil { return true }
+        if let status = publishStatus, status.stage != .drafting || !status.failingChecks.isEmpty { return true }
+        return false
+    }
+
+    /// One line for the window's subtitle: "Draft PR #101 · synced 2 min ago · Checks 3/3".
+    static func summary(draft: Draft, isSyncing: Bool, canSync: Bool, publishStatus: PublishStatus?) -> Text {
+        guard canSync else { return Text("On this device only") }
+        if isSyncing { return Text("Syncing…") }
+        guard let remote = draft.remote else { return Text("Not synced yet") }
+        let name = remote.pullRequest.map { "Draft PR #\($0.number)" } ?? remote.branch
+        var checks = ""
+        if let status = publishStatus, !status.checks.isEmpty {
+            let passed = status.checks.filter { $0.outcome == .success }.count
+            checks = " · Checks \(passed)/\(status.checks.count)"
+        }
+        guard let syncedAt = draft.syncedAt else { return Text("\(name)\(checks)") }
+        if draft.isDirty { return Text("\(name) · edited since sync\(checks)") }
+        return Text("\(name) · synced \(Text(syncedAt, style: .relative)) ago\(checks)")
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -284,6 +374,7 @@ struct ConflictView: View {
     let drafts: Drafts
     let id: Draft.ID
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmsTheirs = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -292,7 +383,7 @@ struct ConflictView: View {
                 if let draft = drafts.draft(id), let conflict = draft.conflict {
                     let layout = sizeClass == .compact ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
                     layout {
-                        version("On this device", text: draft.text)
+                        version(Self.thisDevice, text: draft.text)
                         Divider()
                         version("On GitHub", text: conflict.text)
                     }
@@ -308,24 +399,51 @@ struct ConflictView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                #if os(iOS)
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Keep…") {
-                        Button("Keep This Device's Version") {
-                            Task { await drafts.keepMine(id) }
-                            dismiss()
-                        }
-                        Button("Use GitHub's Version", role: .destructive) {
-                            drafts.useTheirs(id)
-                            dismiss()
-                        }
+                        Button("Keep This Device's Version", action: keepMine)
+                        Button("Use GitHub's Version", role: .destructive, action: useTheirs)
                     }
                 }
+                #else
+                // Both choices as buttons, mine the default; GitHub's asks first, since it drops mine.
+                ToolbarItem(placement: .destructiveAction) {
+                    Button("Use GitHub's Version…") { confirmsTheirs = true }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Keep This Mac's Version", action: keepMine)
+                }
+                #endif
+            }
+            .confirmationDialog("Use GitHub's version?", isPresented: $confirmsTheirs, titleVisibility: .visible) {
+                Button("Use GitHub's Version", role: .destructive, action: useTheirs)
+                Button("Cancel", role: .cancel) {}
+                    .keyboardShortcut(.defaultAction)
+            } message: {
+                Text("What you wrote on this Mac since the last sync is replaced.")
             }
         }
         #if os(macOS)
         .frame(minWidth: 820, minHeight: 520)
         #endif
     }
+
+    private func keepMine() {
+        Task { await drafts.keepMine(id) }
+        dismiss()
+    }
+
+    private func useTheirs() {
+        drafts.useTheirs(id)
+        dismiss()
+    }
+
+    #if os(macOS)
+    private static let thisDevice = "On this Mac"
+    #else
+    private static let thisDevice = "On this device"
+    #endif
 
     private func version(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {

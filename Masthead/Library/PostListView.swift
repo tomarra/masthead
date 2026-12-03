@@ -6,6 +6,7 @@ struct PostListView: View {
     @Environment(Session.self) private var session
     @Bindable var library: Library
     let drafts: Drafts
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         let posts = library.visiblePosts
@@ -20,23 +21,30 @@ struct PostListView: View {
             }
         }
         .overlay {
-            if posts.isEmpty {
-                if !library.hasLoaded && library.isRefreshing {
-                    ProgressView("Loading posts…")
-                } else if !library.search.isEmpty {
-                    ContentUnavailableView.search(text: library.search)
-                } else if library.hasLoaded {
-                    ContentUnavailableView("No Posts", systemImage: "tray", description: Text("Nothing matches this filter."))
-                }
-            }
+            if posts.isEmpty { emptyState }
         }
         .searchable(text: $library.search, prompt: "Search posts")
+        // Edit › Find › Search Posts (⇧⌘F) puts the cursor here from anywhere in the window.
+        .searchFocused($searchFocused)
+        .focusedSceneValue(\.focusSearch, { searchFocused = true })
         .refreshable { await library.refresh() }
         .navigationTitle(title)
+        #if os(macOS)
+        .navigationSubtitle(posts.count == 1 ? "1 post" : "\(posts.count) posts")
+        #endif
         .safeAreaInset(edge: .top, spacing: 0) { banners }
         .toolbar {
             ToolbarItem {
                 NewDraftMenu(drafts: drafts) { library.section = .drafts }
+            }
+            ToolbarItem {
+                Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    Picker("Sort By", selection: $library.sort) {
+                        ForEach(PostSort.allCases) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                }
+                .help("Sort the posts (View › Sort By)")
             }
             ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") {
@@ -47,6 +55,30 @@ struct PostListView: View {
             }
         }
         .focusedSceneValue(\.refreshAction, library.isRefreshing ? nil : { Task { await library.refresh() } })
+    }
+
+    /// Loading, couldn't load, nothing on the site yet, or nothing matching: each says which.
+    @ViewBuilder
+    private var emptyState: some View {
+        if !library.hasLoaded, library.isRefreshing {
+            ProgressView("Loading posts…")
+        } else if !library.hasLoaded, let problem = library.problem {
+            ContentUnavailableView {
+                Label("Couldn't Load the Posts", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button("Try Again") { Task { await library.refresh() } }
+            }
+        } else if !library.search.isEmpty {
+            ContentUnavailableView.search(text: library.search)
+        } else if library.hasLoaded, library.index.posts.isEmpty {
+            ContentUnavailableView("No Posts Yet", systemImage: "tray",
+                                   description: Text("Posts on the site's main branch show here."))
+        } else if library.hasLoaded {
+            ContentUnavailableView("No Posts", systemImage: "line.3.horizontal.decrease.circle",
+                                   description: Text("Nothing matches this filter."))
+        }
     }
 
     private var title: String {
@@ -136,6 +168,7 @@ private struct PostRow: View {
             .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

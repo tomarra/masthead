@@ -21,7 +21,7 @@ public struct MarkdownTextView: View {
     }
 
     public var body: some View {
-        TextViewRepresentable(text: text, onChange: nil, fontSize: fontSize, proxy: nil, flagged: [])
+        TextViewRepresentable(text: text, onChange: nil, fontSize: fontSize, proxy: nil, flagged: [], imageIntake: nil)
     }
 }
 
@@ -59,6 +59,17 @@ public final class MarkdownEditorProxy {
         textView.replace(textRange, withText: insertion)
         textView.delegate?.textViewDidChange?(textView)
         return true
+        #endif
+    }
+
+    /// Puts the cursor in the editor, as when a new note opens. Returns false when no editor is on screen.
+    @discardableResult
+    public func focus() -> Bool {
+        guard let textView, textView.window != nil else { return false }
+        #if os(macOS)
+        return textView.window?.makeFirstResponder(textView) ?? false
+        #else
+        return textView.becomeFirstResponder()
         #endif
     }
 
@@ -120,17 +131,22 @@ public struct MarkdownEditor: View {
     let fontSize: CGFloat
     let proxy: MarkdownEditorProxy?
     let flaggedWords: Set<String>
+    let imageIntake: ImageIntake?
 
     /// `flaggedWords` get a red squiggle wherever they appear as whole words: cspell's findings from CI.
-    public init(text: Binding<String>, fontSize: CGFloat = 14, proxy: MarkdownEditorProxy? = nil, flaggedWords: Set<String> = []) {
+    /// `imageIntake` takes images dropped on or pasted into the text, instead of inserting their paths.
+    public init(text: Binding<String>, fontSize: CGFloat = 14, proxy: MarkdownEditorProxy? = nil, flaggedWords: Set<String> = [],
+                imageIntake: ImageIntake? = nil) {
         _text = text
         self.fontSize = fontSize
         self.proxy = proxy
         self.flaggedWords = flaggedWords
+        self.imageIntake = imageIntake
     }
 
     public var body: some View {
-        TextViewRepresentable(text: text, onChange: { text = $0 }, fontSize: fontSize, proxy: proxy, flagged: flaggedWords)
+        TextViewRepresentable(text: text, onChange: { text = $0 }, fontSize: fontSize, proxy: proxy, flagged: flaggedWords,
+                              imageIntake: imageIntake)
     }
 }
 
@@ -259,12 +275,26 @@ private struct TextViewRepresentable: NSViewRepresentable {
     let fontSize: CGFloat
     let proxy: MarkdownEditorProxy?
     let flagged: Set<String>
+    let imageIntake: ImageIntake?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let textView = scroll.documentView as? NSTextView else { return scroll }
+        // What NSTextView.scrollableTextView() builds, with the subclass that takes images.
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .noBorder
+        let textView = MarkdownNSTextView(usingTextLayoutManager: true)
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
+        scroll.documentView = textView
+        textView.imageIntake = imageIntake
+        textView.registerImageDragTypes()
         textView.isEditable = onChange != nil
         textView.isSelectable = true
         textView.isRichText = false
@@ -291,12 +321,17 @@ private struct TextViewRepresentable: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         proxy?.textView = scroll.documentView as? NSTextView
         context.coordinator.onChange = onChange
-        context.coordinator.fontSize = fontSize
         guard let textView = scroll.documentView as? NSTextView, let storage = textView.textStorage else { return }
+        (textView as? MarkdownNSTextView)?.imageIntake = imageIntake
         textView.isEditable = onChange != nil
-        if context.coordinator.flagged != flagged {
+        // A new font size (Settings) or new flagged words restyle the text in place.
+        if context.coordinator.flagged != flagged || context.coordinator.fontSize != fontSize {
             context.coordinator.flagged = flagged
-            if textView.string == text { MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged) }
+            context.coordinator.fontSize = fontSize
+            if textView.string == text {
+                MarkdownStyler.apply(to: storage, fontSize: fontSize, flagged: flagged)
+                textView.typingAttributes = MarkdownStyler.baseAttributes(fontSize: fontSize)
+            }
         }
         guard textView.string != text else { return }
         context.coordinator.isApplyingOutsideEdit = true
@@ -326,11 +361,13 @@ private struct TextViewRepresentable: UIViewRepresentable {
     let fontSize: CGFloat
     let proxy: MarkdownEditorProxy?
     let flagged: Set<String>
+    let imageIntake: ImageIntake?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView(usingTextLayoutManager: true)
+        let view = MarkdownUITextView(usingTextLayoutManager: true)
+        view.imageIntake = imageIntake
         view.isEditable = onChange != nil
         view.isSelectable = true
         view.alwaysBounceVertical = true
@@ -351,10 +388,11 @@ private struct TextViewRepresentable: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         proxy?.textView = view
         context.coordinator.onChange = onChange
-        context.coordinator.fontSize = fontSize
+        (view as? MarkdownUITextView)?.imageIntake = imageIntake
         view.isEditable = onChange != nil
-        if context.coordinator.flagged != flagged {
+        if context.coordinator.flagged != flagged || context.coordinator.fontSize != fontSize {
             context.coordinator.flagged = flagged
+            context.coordinator.fontSize = fontSize
             if view.text == text {
                 let selection = view.selectedRange
                 MarkdownStyler.apply(to: view.textStorage, fontSize: fontSize, flagged: flagged)

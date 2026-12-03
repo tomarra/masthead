@@ -19,6 +19,15 @@ final class AppModel {
     var link: MastheadLink?
     /// A draft whose Publish screen a menu or context menu asked for; its editor opens it and clears this.
     var publishRequest: Draft.ID?
+    /// Brings the main window back (Mac), for the Dock menu, which has no SwiftUI environment.
+    var openMainWindow: (() -> Void)?
+    /// A word to select in a draft's editor, from Publish's "Fix in Editor" in its own window.
+    var fixRequest: FixRequest?
+
+    struct FixRequest: Equatable {
+        let draft: Draft.ID
+        let word: String
+    }
 
     private let makeWorkspace: @MainActor (GitHubClient) -> Workspace
 
@@ -74,4 +83,6 @@ struct Workspace {
 /// Scene identifiers, for `openWindow`.
 enum AppScene {
     static let main = "main"
+    static let draft = "draft"
+    static let publish = "publish"
 }

@@ -276,4 +276,29 @@ struct NoteDraftsTests {
         await drafts.sync(id)
         #expect(drafts.draft(id)?.remote?.pullRequest?.title == "feat: Note – Out for a run before")
     }
+
+    @Test("Several selected drafts open none in the editor, and a deleted one leaves the selection")
+    func multipleSelection() async throws {
+        let (drafts, _, _) = DraftsTests.drafts()
+        let a = drafts.create(.post), b = drafts.create(.micro)
+        drafts.selectedIDs = [a, b]
+        #expect(drafts.selection == nil, "the editor shows the several-selected view instead")
+        await drafts.delete(b)
+        #expect(drafts.selectedIDs == [a])
+        #expect(drafts.selection == a)
+        drafts.selection = nil
+        #expect(drafts.selectedIDs.isEmpty)
+    }
+
+    @Test("A conflict or failed sync counts toward the Dock badge")
+    func attention() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Race", in: drafts, id)
+        #expect(drafts.attentionCount == 0)
+        github.failures["createBranch"] = GitHubError.forbidden(message: "Nope")
+        await drafts.sync(id)
+        #expect(drafts.draft(id)?.syncError != nil)
+        #expect(drafts.attentionCount == 1)
+    }
 }
