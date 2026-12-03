@@ -28,19 +28,27 @@ final class Library {
     var section: Section = .published
     var search = ""
     var selection: IndexedPost.ID?
+    /// How the list orders posts (View › Sort By), remembered between launches.
+    var sort: PostSort {
+        didSet { defaults.set(sort.rawValue, forKey: PostSort.defaultsKey) }
+    }
 
     private let indexer: PostIndexer
     private let store: PostIndexStore
     private let styleStore: SiteStylesStore
     private let now: @Sendable () -> Date
+    private let defaults: UserDefaults
 
     init(
         source: any PostSource,
         cache: BlobCache = .standard(),
         store: PostIndexStore = .standard(),
         styleStore: SiteStylesStore = SiteStylesStore(),
+        defaults: UserDefaults = .standard,
         now: @escaping @Sendable () -> Date = { .now }
     ) {
+        self.defaults = defaults
+        sort = PostSort(rawValue: defaults.string(forKey: PostSort.defaultsKey) ?? "") ?? .newest
         indexer = PostIndexer(source: source, cache: cache)
         self.store = store
         self.styleStore = styleStore
@@ -60,7 +68,7 @@ final class Library {
         return filter
     }
 
-    var visiblePosts: [IndexedPost] { filter.apply(to: index.posts) }
+    var visiblePosts: [IndexedPost] { sort.apply(to: filter.apply(to: index.posts)) }
 
     var selectedPost: IndexedPost? {
         selection.flatMap { id in index.posts.first { $0.id == id } }
@@ -94,5 +102,45 @@ final class Library {
 
     func text(of post: IndexedPost) async throws -> String {
         try await indexer.text(of: post)
+    }
+}
+
+/// The post list's order.
+enum PostSort: String, CaseIterable, Identifiable {
+    case newest, oldest, title, readTime
+
+    static let defaultsKey = "postSort"
+    private static let midnight = PostTime(hour: 0, minute: 0)
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .newest: "Newest First"
+        case .oldest: "Oldest First"
+        case .title: "Title"
+        case .readTime: "Longest Read"
+        }
+    }
+
+    func apply(to posts: [IndexedPost]) -> [IndexedPost] {
+        // Ties fall back to the path, so the order never shuffles between refreshes.
+        func newer(_ a: IndexedPost, _ b: IndexedPost) -> Bool {
+            if a.date != b.date { return a.date > b.date }
+            if a.time != b.time { return (a.time ?? Self.midnight) > (b.time ?? Self.midnight) }
+            return a.path > b.path
+        }
+        switch self {
+        case .newest:
+            return posts.sorted(by: newer)
+        case .oldest:
+            return posts.sorted { newer($1, $0) }
+        case .title:
+            return posts.sorted {
+                let order = ($0.title ?? $0.slug).localizedStandardCompare($1.title ?? $1.slug)
+                return order == .orderedSame ? newer($0, $1) : order == .orderedAscending
+            }
+        case .readTime:
+            return posts.sorted { $0.wordCount != $1.wordCount ? $0.wordCount > $1.wordCount : newer($0, $1) }
+        }
     }
 }

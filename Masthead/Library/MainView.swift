@@ -1,4 +1,7 @@
 import CaptureKit
+#if os(macOS)
+import AppKit
+#endif
 import SiteKit
 import SwiftUI
 import SyncEngine
@@ -51,7 +54,9 @@ private struct SplitView: View {
                     ChorePullRequestView(maintenance: site, addWord: { await site.dictionary.add($0) })
                 }
             } else if library.section == .drafts {
-                if let id = drafts.selectedDraft?.id {
+                if drafts.selectedIDs.count > 1 {
+                    MultipleDraftsView(drafts: drafts)
+                } else if let id = drafts.selectedDraft?.id {
                     DraftEditorView(library: library, drafts: drafts, id: id)
                         .id(id)
                 } else {
@@ -93,6 +98,12 @@ private struct SplitView: View {
                 break
             }
         }
+        #if os(macOS)
+        // The Dock icon counts drafts that need a look: failing checks, a conflict or a failed sync.
+        .onChange(of: drafts.attentionCount, initial: true) { _, count in
+            NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
+        }
+        #endif
         .onChange(of: model.link, initial: true) { _, link in
             guard let link else { return }
             library.section = .drafts
@@ -152,6 +163,7 @@ struct SidebarView: View {
             Section("Site") {
                 Label("Link health", systemImage: "link.badge.plus")
                     .badge(linkHealth.count)
+                    .accessibilityValue(linkHealth.count == 0 ? "No broken links" : "\(linkHealth.count) broken links")
                     .tag(Library.Section.linkHealth)
                 Label("Dictionary", systemImage: "character.book.closed")
                     .tag(Library.Section.dictionary)
@@ -188,6 +200,8 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .navigationTitle("Masthead")
+        #if os(iOS)
+        // The Mac has this in Settings (⌘,).
         .toolbar {
             ToolbarItem {
                 Menu("Account", systemImage: "person.crop.circle") {
@@ -197,9 +211,32 @@ struct SidebarView: View {
                 }
             }
         }
+        #endif
     }
 
     private var sectionBinding: Binding<Library.Section?> {
         Binding(get: { library.section }, set: { library.section = $0 ?? .published })
+    }
+}
+
+/// The detail when several drafts are selected (Mac): what can be done to all of them at once.
+private struct MultipleDraftsView: View {
+    let drafts: Drafts
+    @State private var pendingDelete: Set<Draft.ID> = []
+
+    var body: some View {
+        let selected = drafts.drafts.filter { drafts.selectedIDs.contains($0.id) }
+        ContentUnavailableView {
+            Label("\(selected.count) Drafts Selected", systemImage: "square.stack")
+        } description: {
+            Text(selected.compactMap { $0.displayTitle }.prefix(5).joined(separator: "\n"))
+        } actions: {
+            Button("Sync All") {
+                Task { for draft in selected where !draft.isMerged { await drafts.sync(draft.id) } }
+            }
+            .disabled(!drafts.canSync)
+            Button("Delete…", role: .destructive) { pendingDelete = Set(selected.map(\.id)) }
+        }
+        .deleteDraftConfirmation(drafts: drafts, pending: $pendingDelete)
     }
 }

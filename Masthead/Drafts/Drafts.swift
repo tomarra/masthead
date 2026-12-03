@@ -20,7 +20,13 @@ final class Drafts {
     private(set) var drafts: [Draft] {
         didSet { scheduleDraftListWrite() }
     }
-    var selection: Draft.ID?
+    /// The drafts selected in the list: several on the Mac, for batch sync and delete.
+    var selectedIDs: Set<Draft.ID> = []
+    /// The one draft open in the editor, or nil when none or several are selected.
+    var selection: Draft.ID? {
+        get { selectedIDs.count == 1 ? selectedIDs.first : nil }
+        set { selectedIDs = newValue.map { [$0] } ?? [] }
+    }
     private(set) var syncing: Set<Draft.ID> = []
     private(set) var isRefreshing = false
     /// A refresh that failed, for the list's banner.
@@ -85,6 +91,15 @@ final class Drafts {
 
     var selectedDraft: Draft? { selection.flatMap(draft) }
 
+    /// Drafts that need a look: failing checks, a conflict with another device, or a failed sync.
+    /// The Mac shows it on the Dock icon.
+    var attentionCount: Int {
+        drafts.filter { draft in
+            draft.conflict != nil || draft.syncError != nil
+                || (!draft.isMerged && statuses[draft.id].map { !$0.failingChecks.isEmpty || $0.stage == .deployFailed } == true)
+        }.count
+    }
+
     // MARK: Editing
 
     @discardableResult
@@ -112,7 +127,10 @@ final class Drafts {
     /// until the text references it.
     func addImage(_ data: Data, suggestedName: String?, to id: Draft.ID) async throws -> String {
         guard let draft = draft(id) else { throw CocoaError(.fileNoSuchFile) }
-        let processed = try await Task.detached(priority: .userInitiated) { try ImagePipeline.process(data) }.value
+        let maxLongEdge = Preferences.imageMaxLongEdge
+        let processed = try await Task.detached(priority: .userInitiated) {
+            try ImagePipeline.process(data, maxLongEdge: maxLongEdge)
+        }.value
         let stem = suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? (draft.slug.isEmpty ? "image" : draft.slug)
         // Read the draft again: another image may have been added while this one encoded.
         let filename = (self.draft(id) ?? draft).newImageFilename(stem: stem)
@@ -437,7 +455,7 @@ final class Drafts {
         unsaved.remove(id)
         drafts.removeAll { $0.id == id }
         try? store.delete(id)
-        if selection == id { selection = nil }
+        selectedIDs.remove(id)
     }
 }
 

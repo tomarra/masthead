@@ -4,26 +4,28 @@ import SyncEngine
 
 struct DraftListView: View {
     @Bindable var drafts: Drafts
-    @State private var pendingDelete: Draft.ID?
+    @State private var pendingDelete: Set<Draft.ID> = []
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
 
     var body: some View {
-        List(selection: $drafts.selection) {
-            ForEach(drafts.drafts) { draft in
-                DraftRow(draft: draft, isSyncing: drafts.syncing.contains(draft.id), canSync: drafts.canSync,
-                         status: drafts.statuses[draft.id])
-                    .tag(draft.id)
+        list
+            #if os(macOS)
+            .contextMenu(forSelectionType: Draft.ID.self) { ids in
+                menu(ids)
+            } primaryAction: { ids in
+                // Double-click opens the draft in its own window.
+                for id in ids { openWindow(id: AppScene.draft, value: id) }
             }
-        }
-        .contextMenu(forSelectionType: Draft.ID.self) { ids in
-            if let id = ids.first, let draft = drafts.draft(id) {
-                DraftContextMenu(draft: draft, drafts: drafts, delete: { pendingDelete = id })
-            }
-        }
-        #if os(macOS)
-        // The Delete key (and Edit › Delete) on the selected draft.
-        .onDeleteCommand { pendingDelete = drafts.selection }
-        #endif
-        .deleteDraftConfirmation(drafts: drafts, pending: $pendingDelete)
+            #else
+            // No primary action: a tap still opens the draft in place.
+            .contextMenu(forSelectionType: Draft.ID.self) { ids in menu(ids) }
+            #endif
+            #if os(macOS)
+            // The Delete key (and Edit › Delete) on the selected drafts.
+            .onDeleteCommand { pendingDelete = drafts.selectedIDs }
+            #endif
+            .deleteDraftConfirmation(drafts: drafts, pending: $pendingDelete)
         .overlay {
             if drafts.drafts.isEmpty {
                 ContentUnavailableView {
@@ -37,6 +39,10 @@ struct DraftListView: View {
         }
         .refreshable { await drafts.refresh() }
         .navigationTitle("Drafts")
+        #if os(macOS)
+        .navigationSubtitle(drafts.selectedIDs.count > 1 ? "\(drafts.selectedIDs.count) selected"
+                            : drafts.drafts.count == 1 ? "1 draft" : "\(drafts.drafts.count) drafts")
+        #endif
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 if let problem = drafts.problem {
@@ -70,6 +76,29 @@ struct DraftListView: View {
             Text(drafts.deleteProblem ?? "")
         }
     }
+
+    private func menu(_ ids: Set<Draft.ID>) -> some View {
+        DraftContextMenu(ids: ids, drafts: drafts, delete: { pendingDelete = ids },
+                         openInWindow: supportsMultipleWindows ? { openWindow(id: AppScene.draft, value: $0) } : nil)
+    }
+
+    /// Several drafts can be selected on the Mac, to sync or delete together. iPhone and iPad keep
+    /// tap-to-open.
+    private var list: some View {
+        #if os(macOS)
+        List(selection: $drafts.selectedIDs) { rows }
+        #else
+        List(selection: $drafts.selection) { rows }
+        #endif
+    }
+
+    private var rows: some View {
+        ForEach(drafts.drafts) { draft in
+            DraftRow(draft: draft, isSyncing: drafts.syncing.contains(draft.id), canSync: drafts.canSync,
+                     status: drafts.statuses[draft.id])
+                .tag(draft.id)
+        }
+    }
 }
 
 /// "+" with the kinds of post the site takes.
@@ -95,18 +124,39 @@ struct NewDraftMenu: View {
     }
 }
 
-/// Right-click on a draft.
+/// Right-click on one draft, or on several selected ones.
 private struct DraftContextMenu: View {
-    let draft: Draft
+    let ids: Set<Draft.ID>
     let drafts: Drafts
     let delete: () -> Void
+    /// Nil where there's one window only (iPhone).
+    let openInWindow: ((Draft.ID) -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let selected = drafts.drafts.filter { ids.contains($0.id) }
+        if selected.count == 1, let draft = selected.first {
+            single(draft)
+        } else if !selected.isEmpty {
+            let syncable = selected.filter(canSync)
+            Button("Sync \(syncable.count) Drafts", systemImage: "arrow.triangle.2.circlepath") {
+                Task { for draft in syncable { await drafts.sync(draft.id) } }
+            }
+            .disabled(syncable.isEmpty)
+            Divider()
+            Button("Delete \(selected.count) Drafts…", systemImage: "trash", role: .destructive, action: delete)
+        }
+    }
+
+    @ViewBuilder
+    private func single(_ draft: Draft) -> some View {
+        if let openInWindow {
+            Button("Open in New Window", systemImage: "macwindow.badge.plus") { openInWindow(draft.id) }
+            Divider()
+        }
         Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { Task { await drafts.sync(draft.id) } }
-            .disabled(!drafts.canSync || draft.isMerged || draft.syncBlocker != nil || draft.conflict != nil
-                      || drafts.syncing.contains(draft.id))
+            .disabled(!canSync(draft))
         Button(draft.publishing == nil ? "Publish…" : "Publish Status…", systemImage: "paperplane") {
             drafts.selection = draft.id
             model.publishRequest = draft.id
@@ -121,6 +171,10 @@ private struct DraftContextMenu: View {
         }
         Divider()
         Button("Delete…", systemImage: "trash", role: .destructive, action: delete)
+    }
+
+    private func canSync(_ draft: Draft) -> Bool {
+        drafts.canSync && !draft.isMerged && draft.syncBlocker == nil && draft.conflict == nil && !drafts.syncing.contains(draft.id)
     }
 }
 
@@ -154,6 +208,7 @@ private struct DraftRow: View {
             }
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     private var subtitle: String {

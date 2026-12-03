@@ -1,10 +1,14 @@
 import CaptureKit
 import GitHubKit
 import SwiftUI
+import SyncEngine
 
 @main
 struct MastheadApp: App {
     @State private var model = AppModel(session: Session(store: KeychainTokenStore()))
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #endif
 
     var body: some Scene {
         #if os(macOS)
@@ -17,11 +21,41 @@ struct MastheadApp: App {
         .defaultLaunchBehavior(.presented)
         .windowResizability(.contentMinSize)
         .commands { MastheadCommands(model: model) }
+
+        // A draft in a window of its own: double-click it in Drafts, or File › Open in New Window.
+        WindowGroup("Draft", id: AppScene.draft, for: Draft.ID.self) { $id in
+            DraftWindow(id: id)
+                .environment(model)
+                .environment(model.session)
+        }
+        .defaultSize(width: 1100, height: 800)
+
+        // Publish in a window beside the editor, so writing and fixing go on while the checks run.
+        WindowGroup("Publish", id: AppScene.publish, for: Draft.ID.self) { $id in
+            PublishWindow(id: id)
+                .environment(model)
+                .environment(model.session)
+        }
+        .defaultSize(width: 980, height: 720)
+        .windowResizability(.contentMinSize)
+
+        Settings {
+            SettingsView()
+                .environment(model)
+                .environment(model.session)
+        }
         #else
         WindowGroup(id: AppScene.main) {
             root
         }
         .commands { MastheadCommands(model: model) }
+
+        // iPad: a draft in a window of its own, beside the main one.
+        WindowGroup("Draft", id: AppScene.draft, for: Draft.ID.self) { $id in
+            DraftWindow(id: id)
+                .environment(model)
+                .environment(model.session)
+        }
         #endif
     }
 
@@ -30,11 +64,15 @@ struct MastheadApp: App {
             .environment(model)
             .environment(model.session)
             .task { await model.session.restore() }
+            #if os(macOS)
+            .onAppear { appDelegate.model = model }
+            #endif
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         content
@@ -43,6 +81,10 @@ struct RootView: View {
             }
             // On the Mac, open links in the existing window instead of a new one.
             .handlesExternalEvents(preferring: [MastheadLink.scheme], allowing: ["*"])
+            #if os(macOS)
+            // The Dock menu reopens this window if it was closed.
+            .onAppear { model.openMainWindow = { openWindow(id: AppScene.main) } }
+            #endif
     }
 
     @ViewBuilder

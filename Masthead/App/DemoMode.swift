@@ -110,6 +110,11 @@ struct LocalPostSource: PostSource {
     }
 
     func tree(ref: String, path: String) async throws -> Tree? {
+        // Say so when the folder can't be read (a sandboxed build can't see most folders), rather
+        // than showing an empty site.
+        guard (try? FileManager.default.contentsOfDirectory(atPath: directory.path())) != nil else {
+            throw CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: directory.path()])
+        }
         let files = files()
         let entries = files.map { TreeEntry(name: String($0.path.dropFirst(7)), path: $0.path, type: "blob", oid: $0.oid) }
         return Tree(oid: Self.oid(entries.map(\.oid).joined()), entries: entries)

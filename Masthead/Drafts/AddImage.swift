@@ -20,20 +20,42 @@ final class ImageImport {
     var photo: PhotosPickerItem?
     var importsFile = false
     private(set) var isProcessing = false
+    /// The image whose details sheet is showing.
     var pending: PendingImage?
+    /// More images from the same drop or paste, each getting its sheet in turn.
+    private var waiting: [PendingImage] = []
     var problem: String?
 
-    /// Converts and saves the image, then shows its details sheet.
+    /// Converts and saves the image, then shows its details sheet (after any already showing).
     func add(to drafts: Drafts, id: Draft.ID, suggestedName: String?, load: () async throws -> Data) async {
         isProcessing = true
         defer { isProcessing = false }
         do {
             let data = try await load()
             let filename = try await drafts.addImage(data, suggestedName: suggestedName, to: id)
-            pending = PendingImage(filename: filename, fileURL: drafts.imageFiles(for: id)[filename])
+            let image = PendingImage(filename: filename, fileURL: drafts.imageFiles(for: id)[filename])
+            if pending == nil { pending = image } else { waiting.append(image) }
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    /// Images dropped on the editor or pasted into it.
+    func add(files: [URL], data: [Data], to drafts: Drafts, id: Draft.ID) async {
+        for url in files { await add(file: url, to: drafts, id: id) }
+        for item in data { await add(to: drafts, id: id, suggestedName: nil) { item } }
+    }
+
+    /// The next waiting image's sheet, once the last one closed.
+    func showNext() {
+        guard pending == nil, !waiting.isEmpty else { return }
+        pending = waiting.removeFirst()
+    }
+
+    /// For the editor: drops and pastes go through the same conversion and details sheet.
+    func intake(drafts: Drafts, id: Draft.ID) -> ImageIntake {
+        ImageIntake(files: { urls in Task { await self.add(files: urls, data: [], to: drafts, id: id) } },
+                    data: { items in Task { await self.add(files: [], data: items, to: drafts, id: id) } })
     }
 
     /// A picked or dropped file.
@@ -97,7 +119,7 @@ private struct ImageImportFlow: ViewModifier {
                 guard case .success(let url) = result else { return }
                 Task { await images.add(file: url, to: drafts, id: id) }
             }
-            .sheet(item: $images.pending) { image in
+            .sheet(item: $images.pending, onDismiss: { images.showNext() }) { image in
                 ImageDetailsSheet(image: image, drafts: drafts, id: id, editor: editor)
             }
             .alert("Couldn't Add the Image", isPresented: Binding(get: { images.problem != nil },

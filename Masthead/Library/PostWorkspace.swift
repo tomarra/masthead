@@ -47,12 +47,11 @@ struct PostWorkspace<Editor: View>: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    Picker("View", selection: $pane) {
-                        ForEach(WorkspacePane.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
+                    #if os(iOS)
+                    panePicker
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
+                    #endif
                     switch pane {
                     case .markdown: editor()
                     case .preview: preview
@@ -66,8 +65,27 @@ struct PostWorkspace<Editor: View>: View {
         }
         // View › Show picks the pane from the menu bar while only one fits.
         .focusedSceneValue(\.workspacePane, showsSideBySide ? nil : $pane)
+        #if os(macOS)
+        // On the Mac the switch sits in the toolbar, like Xcode's editor modes, not above the text.
+        .toolbar {
+            if !showsSideBySide {
+                ToolbarItem(placement: .principal) { panePicker }
+            }
+        }
+        #endif
         #if DEBUG
         .onAppear { if DemoMode.startsOnPreview { pane = .preview } }
+        #endif
+    }
+
+    private var panePicker: some View {
+        Picker("View", selection: $pane) {
+            ForEach(WorkspacePane.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        #if os(macOS)
+        .fixedSize()
         #endif
     }
 

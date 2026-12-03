@@ -17,6 +17,7 @@ struct PostDetailView: View {
     @State private var text: String?
     @State private var loadError: String?
     @State private var inspector = InspectorVisibility()
+    @AppStorage(Preferences.editorFontSizeKey) private var fontSize = Preferences.defaultEditorFontSize
 
     var body: some View {
         content
@@ -34,7 +35,7 @@ struct PostDetailView: View {
                     Button("Open on tomarra.com", systemImage: "safari") { openURL(post.liveURL) }
                         .help("Open the post on tomarra.com")
                 }
-                ToolbarItem(id: "share", showsByDefault: false) {
+                ToolbarItem(id: "share") {
                     ShareLink(item: post.liveURL)
                 }
                 ToolbarItem(id: "preview") {
@@ -46,7 +47,8 @@ struct PostDetailView: View {
             }
             .focusedSceneValue(\.postActions, PostActions(
                 edit: text != nil && drafts.canSync ? { edit() } : nil,
-                openOnSite: { openURL(post.liveURL) }))
+                openOnSite: { openURL(post.liveURL) },
+                copyLink: { Pasteboard.copy(post.liveURL.absoluteString) }))
             .focusedSceneValue(\.inspectorVisibility, inspector.binding(wide: sizeClass != .compact))
             .inspector(isPresented: inspector.binding(wide: sizeClass != .compact)) {
                 PostInspector(post: post, parsed: parsedPost)
@@ -59,7 +61,7 @@ struct PostDetailView: View {
     private var content: some View {
         if let text {
             PostWorkspace(styles: library.styles, text: text, filename: post.path) {
-                MarkdownTextView(text: text)
+                MarkdownTextView(text: text, fontSize: fontSize)
             }
         } else if let loadError {
             ContentUnavailableView {

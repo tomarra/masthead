@@ -11,6 +11,7 @@ struct DictionaryView: View {
     @State private var showsPullRequest = false
     /// The word the Delete key removes, on the Mac.
     @State private var selectedWord: String?
+    @FocusState private var searchFocused: Bool
     @FocusState private var addFocused: Bool
 
     private var maintenance: SiteMaintenance { dictionary.maintenance }
@@ -33,7 +34,10 @@ struct DictionaryView: View {
                     WordRow(word: word, isAdded: dictionary.added.contains(word.lowercased()))
                         .tag(word)
                         .contextMenu { actions(for: word) }
+                        #if os(iOS)
+                        // A trackpad swipe isn't how the Mac removes things; the context menu and Delete are.
                         .swipeActions { actions(for: word) }
+                        #endif
                 }
             } header: {
                 Text(dictionary.search.isEmpty ? "\(dictionary.words.count) words" : "\(words.count) of \(dictionary.words.count) words")
@@ -61,6 +65,8 @@ struct DictionaryView: View {
             }
         }
         .searchable(text: $dictionary.search, prompt: "Search words")
+        .searchFocused($searchFocused)
+        .focusedSceneValue(\.focusSearch, { searchFocused = true })
         .refreshable {
             await maintenance.refresh()
             await dictionary.load(force: true)
@@ -72,13 +78,7 @@ struct DictionaryView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let pr = maintenance.pullRequest, maintenance.hasOpenPullRequest {
-                Text("Changes go to \(pr.headRef) · #\(pr.number)")
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(8)
-                    .background(.bar)
-            }
+            if Self.hasEditBar || maintenance.hasOpenPullRequest { bottomBar }
         }
         .toolbar {
             if sizeClass == .compact {
@@ -122,6 +122,35 @@ struct DictionaryView: View {
         }
         .task { await dictionary.load() }
         .onChange(of: maintenance.revision) { Task { await dictionary.load() } }
+    }
+
+    #if os(macOS)
+    private static let hasEditBar = true
+    #else
+    private static let hasEditBar = false
+    #endif
+
+    private var bottomBar: some View {
+        HStack(spacing: 8) {
+            #if os(macOS)
+            // The Mac's list editing control: − removes the selected word (as Delete does).
+            Button("Remove Word", systemImage: "minus") {
+                if let word = selectedWord { Task { await dictionary.remove(word) } }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .disabled(selectedWord == nil || dictionary.isWorking)
+            .help("Remove the selected word")
+            #endif
+            if let pr = maintenance.pullRequest, maintenance.hasOpenPullRequest {
+                Text("Changes go to \(pr.headRef) · #\(pr.number)")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
     }
 
     /// Selectable on the Mac, for the Delete key; on iPhone and iPad a tap does nothing, as before.

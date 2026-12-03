@@ -10,7 +10,9 @@ struct PublishView: View {
     let library: Library
     let drafts: Drafts
     let id: Draft.ID
-    /// Closes the sheet and selects the word in the editor.
+    /// True in the Mac's Publish window, which closes like any window rather than with a button.
+    var isWindow = false
+    /// Closes the sheet (or shows the editor) and selects the word there.
     let fixInEditor: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -28,13 +30,15 @@ struct PublishView: View {
                     ContentUnavailableView("Draft Deleted", systemImage: "trash")
                 }
             }
-            .navigationTitle("Publish")
+            .navigationTitle(isWindow ? "Publish · \(drafts.draft(id)?.displayTitle ?? "Untitled")" : "Publish")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Back to Editor") { dismiss() }
+                if !isWindow {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Back to Editor") { dismiss() }
+                    }
                 }
             }
         }
@@ -362,14 +366,27 @@ struct StepRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             icon.frame(width: 28, height: 28)
+                .accessibilityLabel(stateName)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
                 Text(detail).font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
+        // "Validate Build, passed, bundle exec jekyll build · 41 s" as one VoiceOver stop.
+        .accessibilityElement(children: .combine)
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    /// The icon's meaning, since its color and shape carry it on screen.
+    private var stateName: String {
+        switch state {
+        case .done: "Passed"
+        case .failed: "Failed"
+        case .running: "Running"
+        case .waiting: "Waiting"
+        }
     }
 
     @ViewBuilder

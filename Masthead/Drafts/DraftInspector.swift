@@ -2,29 +2,32 @@ import SiteKit
 import SwiftUI
 import SyncEngine
 
+/// The inspector's text fields, for focus: a new draft starts in Title, and Tab moves down the list.
+enum DraftField: Hashable {
+    case title, link, slug, description, tags
+}
+
 /// The draft's front matter as form fields. Each change edits only that field's line in the file.
 struct DraftInspector: View {
     let drafts: Drafts
     let draft: Draft
     /// Every tag the site already uses, most used first, for suggestions.
     let knownTags: [String]
+    var focus: FocusState<DraftField?>.Binding
 
     var body: some View {
         Form {
             Section("Post details") {
-                Picker("Type", selection: layout) {
-                    Text("Post").tag(PostLayout.post)
-                    Text("Link").tag(PostLayout.linkPost)
-                    Text("Note").tag(PostLayout.micro)
-                }
-                .pickerStyle(.segmented)
+                typePicker
 
                 if draft.layout != .micro {
-                    FrontMatterField("Title", value: draft.post?.title, prompt: "Title") { value in update { $0.title = value } }
+                    FrontMatterField("Title", value: draft.post?.title, prompt: "Title", focus: focus, field: .title) { value in
+                        update { $0.title = value }
+                    }
                 }
 
                 if draft.layout == .linkPost {
-                    FrontMatterField("Link", value: draft.post?.linkURL, prompt: "https://", axis: .horizontal) { value in
+                    FrontMatterField("Link", value: draft.post?.linkURL, prompt: "https://", axis: .horizontal, focus: focus, field: .link) { value in
                         update { $0.linkURL = value }
                     }
                         .textContentType(.URL)
@@ -35,8 +38,7 @@ struct DraftInspector: View {
                         .autocorrectionDisabled()
                 }
 
-                DatePicker("Date", selection: date, displayedComponents: .date)
-                    .disabled(draft.isEdit)
+                datePicker
 
                 if draft.isEdit {
                     LabeledContent("URL", value: draft.path.permalink)
@@ -65,7 +67,8 @@ struct DraftInspector: View {
             if draft.layout == .post {
                 Section {
                     FrontMatterField("Description", value: draft.post?.description,
-                                     prompt: "Shown on the home page and in link previews", showsLabel: false) { value in
+                                     prompt: "Shown on the home page and in link previews", showsLabel: false,
+                                     focus: focus, field: .description) { value in
                         update { $0.description = value }
                     }
                     .lineLimit(3...8)
@@ -96,9 +99,45 @@ struct DraftInspector: View {
 
             Section("Tags") {
                 TagEditor(tags: tags, suggestions: knownTags)
+                    .focused(focus, equals: .tags)
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var typePicker: some View {
+        let picker = Picker("Type", selection: layout) {
+            Text("Post").tag(PostLayout.post)
+            Text("Link").tag(PostLayout.linkPost)
+            Text("Note").tag(PostLayout.micro)
+        }
+        .pickerStyle(.segmented)
+        #if os(macOS)
+        InspectorFieldLayout(label: "Type") { picker.labelsHidden() }
+        #else
+        picker
+        #endif
+    }
+
+    @ViewBuilder
+    private var datePicker: some View {
+        let picker = DatePicker("Date", selection: date, displayedComponents: .date)
+            .disabled(draft.isEdit)
+            #if os(macOS)
+            // A field that opens a calendar, rather than a stepper.
+            .datePickerStyle(.compact)
+            #endif
+        if draft.isEdit {
+            picker
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                picker
+                Text("Publish dates the post today, unless you keep this date there.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder
@@ -106,6 +145,7 @@ struct DraftInspector: View {
         let field = TextField("URL slug", text: slug, prompt: Text(draft.layout == .micro
             ? Slug.make(forNote: draft.body, createdAt: draft.createdAt) : Slug.make(from: draft.title ?? "")))
             .autocorrectionDisabled()
+            .focused(focus, equals: .slug)
         #if os(macOS)
         InspectorFieldLayout(label: "URL slug") {
             field.labelsHidden().textFieldStyle(.roundedBorder)
@@ -164,11 +204,15 @@ struct FrontMatterField: View {
     let axis: Axis
     /// False when a section header already names the field (the Mac shows labels above fields).
     let showsLabel: Bool
+    let focus: FocusState<DraftField?>.Binding?
+    let focusValue: DraftField?
     let commit: (String?) -> Void
     @State private var text: String
 
     init(_ label: String, value: String?, prompt: String, axis: Axis = .vertical, showsLabel: Bool = true,
-         commit: @escaping (String?) -> Void) {
+         focus: FocusState<DraftField?>.Binding? = nil, field: DraftField? = nil, commit: @escaping (String?) -> Void) {
+        self.focus = focus
+        self.focusValue = field
         self.label = label
         self.value = value
         self.prompt = prompt
@@ -201,13 +245,22 @@ extension FrontMatterField {
         // A grouped Mac form puts a field's label on the left and right-aligns what's typed, which
         // wraps a description into a narrow ragged column. Label above, bordered field below, instead.
         InspectorFieldLayout(label: showsLabel ? label : nil) {
-            TextField(label, text: $text, prompt: Text(prompt), axis: axis)
+            focusable(TextField(label, text: $text, prompt: Text(prompt), axis: axis))
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
         }
         #else
-        TextField(label, text: $text, prompt: Text(prompt), axis: axis)
+        focusable(TextField(label, text: $text, prompt: Text(prompt), axis: axis))
         #endif
+    }
+
+    @ViewBuilder
+    private func focusable(_ field: some View) -> some View {
+        if let focus, let value = focusValue {
+            field.focused(focus, equals: value)
+        } else {
+            field
+        }
     }
 }
 
@@ -229,6 +282,7 @@ struct InspectorFieldLayout<Content: View>: View {
 
 /// Tags as removable chips plus a field that suggests tags the site already uses.
 /// Typed tags are lowercased and lose their spaces, as the site's tags page and cspell expect.
+/// Backspace in the empty field removes the last tag.
 struct TagEditor: View {
     @Binding var tags: [String]
     let suggestions: [String]
@@ -249,19 +303,12 @@ struct TagEditor: View {
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
                         .help("Remove \(tag)")
+                        .accessibilityLabel("Remove tag \(tag)")
                     }
                 }
             }
-            TextField("Add tag", text: $entry, prompt: Text("Add tag"))
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                .onSubmit { add(entry) }
-                .onChange(of: entry) { _, value in
-                    // A space ends a tag, since the file separates tags with spaces.
-                    if value.contains(where: \.isWhitespace) { add(value) }
-                }
+            field
+            #if os(iOS)
             let matches = matching
             if !matches.isEmpty {
                 FlowLayout(spacing: 6) {
@@ -272,7 +319,36 @@ struct TagEditor: View {
                     }
                 }
             }
+            #endif
         }
+    }
+
+    private var field: some View {
+        TextField("Add tag", text: $entry, prompt: Text("Add tag"))
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #else
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            // The site's tags as completions under the field; picking one adds it (its trailing
+            // space ends the tag).
+            .textInputSuggestions {
+                ForEach(matching, id: \.self) { tag in
+                    Text(tag).textInputCompletion(tag + " ")
+                }
+            }
+            #endif
+            .onSubmit { add(entry) }
+            .onChange(of: entry) { _, value in
+                // A space ends a tag, since the file separates tags with spaces.
+                if value.contains(where: \.isWhitespace) { add(value) }
+            }
+            .onKeyPress(.delete) {
+                guard entry.isEmpty, !tags.isEmpty else { return .ignored }
+                tags.removeLast()
+                return .handled
+            }
     }
 
     private var matching: [String] {

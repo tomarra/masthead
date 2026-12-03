@@ -17,7 +17,8 @@ struct LibraryTests {
             source: LocalPostSource(directory: posts),
             cache: BlobCache(directory: root.appending(path: "blobs")),
             store: PostIndexStore(url: root.appending(path: "index.json")),
-            styleStore: SiteStylesStore(cacheURL: root.appending(path: "styles.json")) { _ in throw URLError(.notConnectedToInternet) }
+            styleStore: SiteStylesStore(cacheURL: root.appending(path: "styles.json")) { _ in throw URLError(.notConnectedToInternet) },
+            defaults: UserDefaults(suiteName: "library-tests-\(UUID().uuidString)")!
         )
         return (library, posts)
     }
@@ -59,6 +60,28 @@ struct LibraryTests {
         await library.refresh()
         #expect(library.selection == nil)
         #expect(library.index.posts.count == 2)
+    }
+
+    @Test("Sort By orders the list, and the choice is remembered")
+    func sorting() async throws {
+        let (library, _) = try Self.library(Self.files)
+        await library.refresh()
+        library.sort = .oldest
+        #expect(library.visiblePosts.map(\.slug) == ["Old", "Link", "Race"])
+        library.sort = .title
+        #expect(library.visiblePosts.map(\.title) == ["A Link", "Old", "Race"])
+        library.section = .tag("software")
+        library.sort = .newest
+        #expect(library.visiblePosts.map(\.slug) == ["Link", "Old"], "sorting applies after the filter")
+
+        let defaults = UserDefaults(suiteName: "library-sort-\(UUID().uuidString)")!
+        let root = URL.temporaryDirectory.appending(path: "library-sort-\(UUID().uuidString)")
+        func make() -> Library {
+            Library(source: LocalPostSource(directory: root), cache: BlobCache(directory: root.appending(path: "b")),
+                    store: PostIndexStore(url: root.appending(path: "i.json")), defaults: defaults)
+        }
+        make().sort = .readTime
+        #expect(make().sort == .readTime)
     }
 
     @Test("Without the network, styles fall back instead of failing")

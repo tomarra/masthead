@@ -5,6 +5,8 @@ import SwiftUI
 struct DraftActions {
     var sync: (() -> Void)?
     var publish: (() -> Void)?
+    /// Nil in the draft's own window, or where there's only one window.
+    var openInNewWindow: (() -> Void)?
     var openPullRequest: (() -> Void)?
     var addImage: (() -> Void)?
     var delete: () -> Void
@@ -14,6 +16,7 @@ struct DraftActions {
 struct PostActions {
     var edit: (() -> Void)?
     var openOnSite: () -> Void
+    var copyLink: () -> Void
 }
 
 extension FocusedValues {
@@ -27,6 +30,8 @@ extension FocusedValues {
     @Entry var inspectorVisibility: Binding<Bool>?
     /// Markdown or Preview, when the window is too narrow to show both.
     @Entry var workspacePane: Binding<WorkspacePane>?
+    /// Puts the cursor in the key window's list search field.
+    @Entry var focusSearch: (() -> Void)?
 }
 
 /// The menu bar: every command the toolbars offer, with its shortcut, so they're all findable and
@@ -39,6 +44,7 @@ struct MastheadCommands: Commands {
     @FocusedValue(\.refreshAction) private var refresh
     @FocusedValue(\.inspectorVisibility) private var inspector
     @FocusedValue(\.workspacePane) private var pane
+    @FocusedValue(\.focusSearch) private var focusSearch
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
     @Environment(\.openWindow) private var openWindow
@@ -54,9 +60,16 @@ struct MastheadCommands: Commands {
             Button("New Note") { newDraft(.micro) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(model.workspace == nil)
+            Divider()
+            Button("Open in New Window") { draft?.openInNewWindow?() }
+                .keyboardShortcut("o", modifiers: [.command, .option])
+                .disabled(draft?.openInNewWindow == nil)
         }
 
-        CommandGroup(replacing: .saveItem) {
+        // After New rather than replacing Save: with more than one scene, SwiftUI drops a group
+        // that replaces .saveItem.
+        CommandGroup(after: .newItem) {
+            Divider()
             Button("Sync Now") { draft?.sync?() }
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(draft?.sync == nil)
@@ -70,6 +83,9 @@ struct MastheadCommands: Commands {
                 .disabled(post?.edit == nil)
             Button("Open on tomarra.com") { post?.openOnSite() }
                 .disabled(post == nil)
+            Button("Copy Link to Post") { post?.copyLink() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(post == nil)
             Divider()
             Button("Delete Draft…") { draft?.delete() }
                 .disabled(draft == nil)
@@ -82,6 +98,11 @@ struct MastheadCommands: Commands {
         }
 
         TextEditingCommands()
+        CommandGroup(after: .textEditing) {
+            Button("Search Posts") { focusSearch?() }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(focusSearch == nil)
+        }
         SidebarCommands()
         ToolbarCommands()
 
@@ -93,6 +114,12 @@ struct MastheadCommands: Commands {
                 ForEach(WorkspacePane.allCases) { Text($0.rawValue).tag($0) }
             }
             .disabled(pane == nil)
+            Divider()
+            if let library = model.workspace?.library {
+                Picker("Sort By", selection: Binding(get: { library.sort }, set: { library.sort = $0 })) {
+                    ForEach(PostSort.allCases) { Text($0.name).tag($0) }
+                }
+            }
             Divider()
             Toggle("Inspector", isOn: inspector ?? .constant(false))
                 .keyboardShortcut("i", modifiers: [.command, .option])
