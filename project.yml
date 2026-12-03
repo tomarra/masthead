@@ -45,6 +45,8 @@ targets:
       - package: MediaKit
       - package: PreviewKit
       - package: CaptureKit
+      # The quick-note widget and Control Center control, embedded on iOS and macOS.
+      - target: MastheadWidgets
     info:
       # Merged with the generated Info.plist; only what INFOPLIST_KEY_ settings can't express.
       path: Masthead/Info.plist
@@ -87,10 +89,47 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
+  MastheadWidgets:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    # QuickNoteTimeline.swift is also compiled into MastheadTests.
+    sources: [Widgets]
+    dependencies:
+      - package: CaptureKit
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Masthead
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/MastheadWidgets.entitlements
+      properties:
+        # macOS loads only sandboxed widget extensions.
+        com.apple.security.app-sandbox: true
+        # Buttons only for now; the group is here so a later widget can read the hand-off.
+        com.apple.security.application-groups:
+          - group.com.tomarra.masthead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead.widgets
+        PRODUCT_NAME: MastheadWidgets
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
   MastheadTests:
     type: bundle.unit-test
     supportedDestinations: [iOS, macOS]
-    sources: [MastheadTests]
+    sources:
+      - MastheadTests
+      # The widget's timeline and links, tested here since an extension can't host tests.
+      - Widgets/QuickNoteTimeline.swift
     dependencies:
       - target: Masthead
     settings:
