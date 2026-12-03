@@ -19,19 +19,27 @@ struct PostActions {
     var copyLink: () -> Void
 }
 
+/// A menu command's action. A struct rather than a bare closure, so a focused value holding it
+/// doesn't invalidate the menu bar on every update.
+struct MenuAction {
+    let perform: () -> Void
+    init(_ perform: @escaping () -> Void) { self.perform = perform }
+    func callAsFunction() { perform() }
+}
+
 extension FocusedValues {
     /// The draft in the key window's editor.
     @Entry var draftActions: DraftActions?
     /// The published post in the key window's detail.
     @Entry var postActions: PostActions?
     /// Reloads what the key window's list shows: posts, drafts, the dictionary or link health.
-    @Entry var refreshAction: (() -> Void)?
+    @Entry var refreshAction: MenuAction?
     /// Whether the key window's inspector is showing.
     @Entry var inspectorVisibility: Binding<Bool>?
     /// Markdown or Preview, when the window is too narrow to show both.
     @Entry var workspacePane: Binding<WorkspacePane>?
     /// Puts the cursor in the key window's list search field.
-    @Entry var focusSearch: (() -> Void)?
+    @Entry var focusSearch: MenuAction?
 }
 
 /// The menu bar: every command the toolbars offer, with its shortcut, so they're all findable and

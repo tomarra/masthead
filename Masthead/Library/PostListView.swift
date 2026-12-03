@@ -26,7 +26,7 @@ struct PostListView: View {
         .searchable(text: $library.search, prompt: "Search posts")
         // Edit › Find › Search Posts (⇧⌘F) puts the cursor here from anywhere in the window.
         .searchFocused($searchFocused)
-        .focusedSceneValue(\.focusSearch, { searchFocused = true })
+        .focusedSceneValue(\.focusSearch, MenuAction { searchFocused = true })
         .refreshable { await library.refresh() }
         .navigationTitle(title)
         #if os(macOS)
@@ -54,7 +54,7 @@ struct PostListView: View {
                 .help("Check GitHub for new and changed posts (⌘R)")
             }
         }
-        .focusedSceneValue(\.refreshAction, library.isRefreshing ? nil : { Task { await library.refresh() } })
+        .focusedSceneValue(\.refreshAction, library.isRefreshing ? nil : MenuAction { Task { await library.refresh() } })
     }
 
     /// Loading, couldn't load, nothing on the site yet, or nothing matching: each says which.

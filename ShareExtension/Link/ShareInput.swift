@@ -52,10 +52,11 @@ enum ShareInput {
     }
 
     /// Safari hands the preprocessing results only as an `NSDictionary` item, so this uses
-    /// `loadItem`, deprecated in 27 without a replacement for property-list items.
+    /// `loadItem`, deprecated in 27 without a replacement for property-list items. It goes through
+    /// `LegacyItemLoading` so the deprecation doesn't warn on every build.
     private static func javaScriptResults(_ provider: NSItemProvider) async -> Page? {
         await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier) { item, _ in
+            (provider as any LegacyItemLoading).loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { item, _ in
                 let results = (item as? NSDictionary)?[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary
                 continuation.resume(returning: results.map {
                     Page(title: $0["title"] as? String, url: ($0["url"] as? String).flatMap(URL.init(string:)),
@@ -86,3 +87,14 @@ enum ShareInput {
         }
     }
 }
+
+/// `NSItemProvider.loadItem(forTypeIdentifier:options:completionHandler:)`, called through a
+/// protocol: the only way to read a property-list item, and deprecated in 27 with no replacement.
+private protocol LegacyItemLoading {
+    func loadItem(
+        forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]?,
+        completionHandler: NSItemProvider.CompletionHandler?
+    )
+}
+
+extension NSItemProvider: LegacyItemLoading {}

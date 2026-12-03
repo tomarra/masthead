@@ -48,7 +48,7 @@ public enum WaybackAvailability {
         return ArchiveSnapshot(url: url, timestamp: closest.timestamp.flatMap { timestampParser.date(from: $0) })
     }
 
-    nonisolated(unsafe) static let timestampFormatter: DateFormatter = {
+    static let timestampFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
@@ -56,7 +56,7 @@ public enum WaybackAvailability {
         return f
     }()
 
-    nonisolated(unsafe) static let timestampParser: DateFormatter = {
+    static let timestampParser: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")

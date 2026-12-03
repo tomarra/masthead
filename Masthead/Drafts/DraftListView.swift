@@ -67,7 +67,7 @@ struct DraftListView: View {
                 }
             }
         }
-        .focusedSceneValue(\.refreshAction, !drafts.canSync || drafts.isRefreshing ? nil : { Task { await drafts.refresh() } })
+        .focusedSceneValue(\.refreshAction, !drafts.canSync || drafts.isRefreshing ? nil : MenuAction { Task { await drafts.refresh() } })
         .alert("Couldn't Delete the Draft", isPresented: Binding(
             get: { drafts.deleteProblem != nil }, set: { if !$0 { drafts.deleteProblem = nil } }
         )) {
