@@ -94,6 +94,9 @@ fi
 if [[ $tier != macos ]]; then
     udid=$(scripts/ci/ci-simulator.sh)
     for p in $packages; do
+        # A package's copied resource folders (.copy) aren't refreshed in a reused build folder: CI's
+        # kept SiteKit's old test bundle without a newly added folder. They're only copies, so rebuild them.
+        rm -rf "$derived/pkg-$p"/Build/Products/*/*.bundle(N) "$derived/pkg-$p"/Build/Products/*/*.xctest/*.bundle(N)
         (cd "Packages/$p" && run "iOS    $p" "ios-$p" xcodebuild test -scheme "$p" \
             -destination "id=$udid" -derivedDataPath "$derived/pkg-$p")
     done
