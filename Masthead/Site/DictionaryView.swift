@@ -66,7 +66,7 @@ struct DictionaryView: View {
         }
         .searchable(text: $dictionary.search, prompt: "Search words")
         .searchFocused($searchFocused)
-        .focusedSceneValue(\.focusSearch, { searchFocused = true })
+        .focusedSceneValue(\.focusSearch, MenuAction { searchFocused = true })
         .refreshable {
             await maintenance.refresh()
             await dictionary.load(force: true)
@@ -98,7 +98,7 @@ struct DictionaryView: View {
                 .help("Reload the word list and the pull request (⌘R)")
             }
         }
-        .focusedSceneValue(\.refreshAction, dictionary.isLoading ? nil : {
+        .focusedSceneValue(\.refreshAction, dictionary.isLoading ? nil : MenuAction {
             Task {
                 await maintenance.refresh()
                 await dictionary.load(force: true)

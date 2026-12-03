@@ -411,8 +411,9 @@ struct SpellingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let lines = spelling.lines.map(String.init).joined(separator: ", ")
-            Text("cspell flagged “\(spelling.issue.word)”").font(.headline)
-                + Text(" · line\(spelling.lines.count == 1 ? "" : "s") \(lines)").foregroundStyle(.secondary)
+            let flagged = Text("cspell flagged “\(spelling.issue.word)”").font(.headline)
+            let location = Text(" · line\(spelling.lines.count == 1 ? "" : "s") \(lines)").foregroundStyle(.secondary)
+            Text("\(flagged)\(location)")
             HStack {
                 Button("Add “\(spelling.issue.word.lowercased())” to Dictionary", action: add)
                     .buttonStyle(.borderedProminent)
