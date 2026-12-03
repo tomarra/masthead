@@ -80,6 +80,15 @@ public struct Publisher: Sendable {
 
     public func status(of draft: Draft) async throws -> PublishStatus? {
         guard let number = draft.remote?.pullRequest?.number else { return nil }
+        return try await status(pullRequest: number, spellingPath: draft.remote?.path ?? draft.path.repoPath,
+                                isPublishing: draft.publishing != nil,
+                                livePath: String(draft.path.permalink.dropFirst()))
+    }
+
+    /// The status of any PR to `main`: its checks, the words cspell flagged in `spellingPath` (or in
+    /// every file when nil), build errors, and after the merge its deploy and, given `livePath`, whether
+    /// that page answers. `isPublishing` counts a draft PR as ready (Publish's own record).
+    func status(pullRequest number: Int, spellingPath: String?, isPublishing: Bool, livePath: String?) async throws -> PublishStatus {
         let pr = try await remote.pullRequest(number: number)
 
         // The latest run of each check on the PR's head. Required ones first, then other Validate checks,
@@ -100,13 +109,12 @@ public struct Publisher: Sendable {
 
         var spelling: [PublishStatus.Spelling] = []
         var buildErrors: [String] = []
-        let postPath = draft.remote?.path ?? draft.path.repoPath
         for run in ordered where run.outcome == .failure && run.annotationCount > 0 {
             let notes = try await remote.annotations(checkRunID: run.id)
             if run.name == "Validate Spelling" {
                 var lines: [String: (SpellingIssue, [Int])] = [:]
                 var order: [String] = []
-                for note in notes where note.path == postPath {
+                for note in notes where spellingPath == nil || note.path == spellingPath {
                     guard let issue = SpellingIssue(annotation: note.message) else { continue }
                     if lines[issue.word] == nil { order.append(issue.word); lines[issue.word] = (issue, []) }
                     lines[issue.word]!.1.append(note.line)
@@ -122,12 +130,16 @@ public struct Publisher: Sendable {
         var isLive = false
         if pr.state == .merged, let sha = pr.mergeCommitSHA {
             deploy = try await remote.workflowRuns(workflowFile: Self.deployWorkflow, headSHA: sha).first
-            if deploy?.outcome == .success, let live {
-                isLive = await live.isLive(Site.url.appending(path: String(draft.path.permalink.dropFirst())))
+            if deploy?.outcome == .success {
+                if let live, let livePath {
+                    isLive = await live.isLive(Site.url.appending(path: livePath))
+                } else if livePath == nil {
+                    isLive = true  // no page to wait for: deployed is live
+                }
             }
         }
 
-        let isDraft = pr.isDraft && draft.publishing == nil
+        let isDraft = pr.isDraft && !isPublishing
         let stage: PublishStatus.Stage = switch pr.state {
         case .closed: .closed
         case .merged:

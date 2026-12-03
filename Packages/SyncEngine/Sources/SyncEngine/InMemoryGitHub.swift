@@ -123,7 +123,7 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         try record("openPullRequest \(title)")
         return try lock.withLock {
             if prs.values.contains(where: { $0.headRef == head && $0.state == .open }) { throw GitHubError.pullRequestExists }
-            return makePR(title: title, head: head)
+            return makePR(title: title, head: head, draft: draft)
         }
     }
 
@@ -261,11 +261,11 @@ public final class InMemoryGitHub: DraftRemote, @unchecked Sendable {
         return oid
     }
 
-    private func makePR(title: String, head: String) -> PullRequest {
+    private func makePR(title: String, head: String, draft: Bool = true) -> PullRequest {
         let number = nextNumber
         nextNumber += 1
         let pr = PullRequest(number: number, nodeID: "PR_\(number)", htmlURL: URL(string: "https://github.com/pull/\(number)")!,
-                             title: title, isDraft: true, headRef: head, headSHA: branches[head] ?? "", baseRef: "main")
+                             title: title, isDraft: draft, headRef: head, headSHA: branches[head] ?? "", baseRef: "main")
         prs[number] = pr
         return pr
     }

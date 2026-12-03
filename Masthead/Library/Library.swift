@@ -15,6 +15,8 @@ final class Library {
         case kind(PostFilter.Kind)
         case tag(String)
         case year(Int)
+        /// Site › Dictionary: the cspell word list.
+        case dictionary
     }
 
     private(set) var index: PostIndex
@@ -49,7 +51,7 @@ final class Library {
     var filter: PostFilter {
         var filter = PostFilter(search: search)
         switch section {
-        case .drafts, .published: break
+        case .drafts, .published, .dictionary: break
         case .kind(let kind): filter.kind = kind
         case .tag(let tag): filter.tag = tag
         case .year(let year): filter.year = year

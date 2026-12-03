@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import GitHubKit
+import SiteKit
 import SyncEngine
 
 /// Debug builds only: `MASTHEAD_DEMO_POSTS=/path/to/_posts` skips sign-in and reads posts from that
@@ -11,7 +12,8 @@ import SyncEngine
 ///
 /// `MASTHEAD_DEMO_OPEN=<slug>` opens that post, and `MASTHEAD_DEMO_PANE=preview` starts on the preview.
 /// `MASTHEAD_DEMO_DRAFT=<slug>` opens that post as a new draft.
-/// Drafts sync to an in-memory GitHub that starts empty each launch.
+/// Drafts sync to an in-memory GitHub that starts empty each launch. Site › Dictionary edits
+/// `cspell.json` beside that folder (the SiteKit fixtures have one) on another in-memory GitHub.
 enum DemoMode {
     static var openSlug: String? { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_OPEN"] }
     /// `MASTHEAD_DEMO_DRAFT=<slug>` starts a draft from that post's text and opens it.
@@ -41,6 +43,19 @@ extension DemoMode {
     static func drafts() -> Drafts {
         let scratch = URL.temporaryDirectory.appending(path: "masthead-demo-drafts-\(UUID().uuidString)")
         return Drafts(store: DraftStore(directory: scratch), remote: InMemoryGitHub(), idleDelay: .seconds(5), live: nil)
+    }
+}
+
+extension DemoMode {
+    /// Site maintenance on an in-memory GitHub whose `main` has the `cspell.json` next to the demo posts.
+    @MainActor
+    static func site() -> SiteMaintenance {
+        var files: [String: String] = [:]
+        if let directory = postsDirectory,
+           let text = try? String(contentsOf: directory.deletingLastPathComponent().appending(path: "cspell.json"), encoding: .utf8) {
+            files[CSpellDictionary.path] = text
+        }
+        return SiteMaintenance(remote: InMemoryGitHub(main: files))
     }
 }
 
