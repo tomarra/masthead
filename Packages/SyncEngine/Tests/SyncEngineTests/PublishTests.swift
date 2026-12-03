@@ -73,6 +73,8 @@ struct PublishTests {
         let published = await publisher(github).publish(draft, keepDate: false, mergeWhenGreen: true)
         #expect(published.syncError == nil)
         #expect(published.date == Self.today)
+        #expect(published.post?.time == PostDate.stamp(now: Self.now).time)
+        #expect(published.text.contains("date: \(Self.today) \(PostDate.stamp(now: Self.now).time)\n"))
         let path = "_posts/\(Self.today)-Race-Day.md"
         #expect(published.remote?.path == path)
         let branch = try #require(published.remote?.branch)
@@ -110,7 +112,9 @@ struct PublishTests {
         let github = InMemoryGitHub()
         let draft = await synced(github)
         github.setChecks(Publisher.requiredChecks.enumerated().map { Self.run($0.offset, $0.element, .success) }, on: draft.remote!.headOid)
-        let published = await publisher(github).publish(draft, keepDate: false, mergeWhenGreen: true)
+        // Kept date: nothing new to commit, so the green checks still apply. (Stamping the time is a new
+        // commit, whose checks start over.)
+        let published = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: true)
         #expect(published.syncError == nil)
         #expect(github.pull(101)?.state == .merged)
         #expect(published.publishing?.mergeCommitSHA == github.head("main"))
@@ -127,6 +131,7 @@ struct PublishTests {
         let draft = await synced(github, date: PostDate(year: 2026, month: 11, day: 20))
         let published = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: false)
         #expect(published.remote?.path == "_posts/2026-11-20-Race-Day.md")
+        #expect(published.post?.time == nil)
         #expect(github.pull(101)?.isDraft == false)
         #expect(github.pull(101)?.autoMergeEnabled == false)
         #expect(published.publishing?.mergeWhenGreen == false)

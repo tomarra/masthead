@@ -66,10 +66,12 @@ struct NewDraftMenu: View {
                 .keyboardShortcut("n", modifiers: .command)
             Button("Link Post", systemImage: "link") { create(.linkPost) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Note", systemImage: "text.bubble") { create(.micro) }
+                .keyboardShortcut("n", modifiers: [.command, .option])
         } primaryAction: {
             create(.post)
         }
-        .help("New post (⌘N) or link post (⇧⌘N)")
+        .help("New post (⌘N), link post (⇧⌘N) or note (⌥⌘N)")
     }
 
     private func create(_ layout: PostLayout) {
@@ -89,10 +91,12 @@ private struct DraftRow: View {
             HStack(alignment: .firstTextBaseline) {
                 if draft.layout == .linkPost {
                     Image(systemName: "link").foregroundStyle(.secondary).imageScale(.small)
+                } else if draft.layout == .micro {
+                    Image(systemName: "text.bubble").foregroundStyle(.secondary).imageScale(.small)
                 }
-                Text(draft.title ?? "Untitled")
-                    .font(.headline)
-                    .foregroundStyle(draft.title == nil ? .secondary : .primary)
+                Text(draft.displayTitle ?? (draft.layout == .micro ? "Empty note" : "Untitled"))
+                    .font(draft.layout == .micro ? .body : .headline)
+                    .foregroundStyle(draft.displayTitle == nil ? .secondary : .primary)
                     .lineLimit(2)
             }
             Text(subtitle)
@@ -109,7 +113,13 @@ private struct DraftRow: View {
     }
 
     private var subtitle: String {
-        let kind = draft.isEdit ? "Edit" : draft.layout == .linkPost ? "Link post" : "Post"
+        let kind: String = if draft.isEdit { "Edit" } else {
+            switch draft.layout {
+            case .linkPost: "Link post"
+            case .micro: "Note"
+            default: "Post"
+            }
+        }
         if let pr = draft.remote?.pullRequest { return "\(kind) · \(draft.publishing == nil ? "Draft PR" : "PR") #\(pr.number)" }
         if draft.isEdit { return draft.isDirty ? "Edit · on this device only" : "Edit · no changes yet" }
         return "\(kind) · on this device only"

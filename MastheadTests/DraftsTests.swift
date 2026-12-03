@@ -261,3 +261,19 @@ struct DraftPublishingTests {
         #expect(drafts.draft(id)?.remote?.pullRequest?.title == "fix: update Chicago")
     }
 }
+
+@MainActor
+@Suite("Notes in the app")
+struct NoteDraftsTests {
+    @Test("New Note makes a micro draft that syncs once it has words")
+    func newNote() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.micro)
+        #expect(drafts.draft(id)?.layout == .micro)
+        await drafts.sync(id)
+        #expect(github.calls.isEmpty)
+        drafts.setText(drafts.draft(id)!.text + "Out for a run before the snow.\n", for: id)
+        await drafts.sync(id)
+        #expect(drafts.draft(id)?.remote?.pullRequest?.title == "feat: Note – Out for a run before")
+    }
+}

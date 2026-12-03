@@ -147,16 +147,18 @@ public struct Publisher: Sendable {
 
     // MARK: Publish
 
-    /// Stamps today's date (unless `keepDate`, and never for an edit), syncs (which renames the file
-    /// when the date changed), marks the PR ready for review, and turns on auto-merge when asked.
+    /// Stamps the date and time now (unless `keepDate`, and never for an edit), syncs (which renames the
+    /// file when the date changed), marks the PR ready for review, and turns on auto-merge when asked.
     /// A failure is recorded on the returned draft, like a sync's.
     public func publish(_ draft: Draft, keepDate: Bool, mergeWhenGreen: Bool) async -> Draft {
         var draft = draft
         if !keepDate, !draft.isEdit, var post = draft.post {
-            let today = PostDate.today(now: now())
-            if post.date != today {
-                post.date = today
-                draft.text = post.serialized()
+            let stamp = PostDate.stamp(now: now())
+            post.date = stamp.date
+            post.time = stamp.time
+            let text = post.serialized()
+            if text != draft.text {
+                draft.text = text
                 draft.updatedAt = now()
             }
         }

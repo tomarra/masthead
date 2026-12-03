@@ -14,6 +14,15 @@ public enum Slug {
         words(in: text).prefix(wordLimit).joined(separator: "-")
     }
 
+    /// A note's slug: its first five words, or the time (`1432`) when it starts with an image or HTML
+    /// (an image pair) or has no words yet.
+    public static func make(forNote body: String, createdAt: Date, in timeZone: TimeZone = PostDate.siteTimeZone) -> String {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("![") || trimmed.hasPrefix("<") { return make(fromTime: createdAt, in: timeZone) }
+        let words = make(fromNoteText: trimmed)
+        return words.isEmpty ? make(fromTime: createdAt, in: timeZone) : words
+    }
+
     /// Fallback note slug when a note starts with an image: the time, such as `1432`.
     public static func make(fromTime date: Date, in timeZone: TimeZone = PostDate.siteTimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)

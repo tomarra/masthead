@@ -14,6 +14,8 @@ public struct IndexedPost: Codable, Hashable, Sendable, Identifiable {
     public let linkURL: String?
     public let image: String?
     public let date: PostDate
+    /// The time after the front-matter date, when the post has one.
+    public let time: PostTime?
     public let tags: [String]
     public let slug: String
     public let permalink: String
@@ -37,6 +39,7 @@ public struct IndexedPost: Codable, Hashable, Sendable, Identifiable {
         linkURL = post.linkURL
         image = post.image
         date = post.date ?? file.date
+        time = post.date == nil ? nil : post.time
         tags = post.tags
         slug = file.slug
         permalink = post.permalink(filename: path) ?? file.permalink
@@ -73,7 +76,11 @@ public struct PostIndex: Codable, Hashable, Sendable {
 
     public init(treeOid: String, posts: [IndexedPost], updatedAt: Date) {
         self.treeOid = treeOid
-        self.posts = posts.sorted { ($0.date, $0.path) > ($1.date, $1.path) }
+        // Newest first, as the site lists them: by date, then time (none sorts as midnight), then filename.
+        self.posts = posts.sorted { a, b in
+            let ta = a.time ?? PostTime(hour: 0, minute: 0), tb = b.time ?? PostTime(hour: 0, minute: 0)
+            return a.date != b.date ? a.date > b.date : (ta < tb || tb < ta) ? tb < ta : a.path > b.path
+        }
         self.updatedAt = updatedAt
     }
 

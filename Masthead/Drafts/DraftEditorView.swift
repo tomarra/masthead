@@ -43,7 +43,7 @@ struct DraftEditorView: View {
                            publishStatus: drafts.statuses[id], compare: { showsCompare = true }, publish: { showsPublish = true })
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(draft) }
-        .navigationTitle(draft.title ?? "Untitled")
+        .navigationTitle(draft.layout == .micro ? "Note" : draft.title ?? "Untitled")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

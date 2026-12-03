@@ -235,9 +235,11 @@ struct PublishView: View {
     }
 
     private func dateSummary(_ draft: Draft) -> String {
-        if draft.isEdit || keepDate || draft.publishing != nil { return draft.date.description }
+        if draft.isEdit || keepDate || draft.publishing != nil {
+            return draft.post?.time.map { "\(draft.date) \($0.formattedShort)" } ?? draft.date.description
+        }
         let today = PostDate.today()
-        return draft.date == today ? "Today" : "Today (file renamed from \(draft.date))"
+        return draft.date == today ? "Today, at the time you publish" : "Today, at the time you publish (file renamed from \(draft.date))"
     }
 
     /// The path once published: dated today unless kept.

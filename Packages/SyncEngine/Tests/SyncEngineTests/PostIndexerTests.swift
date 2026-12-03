@@ -198,6 +198,22 @@ struct PostIndexerTests {
         #expect(index.years == [2026, 2025, 2011])
     }
 
+    @Test("Posts on the same day sort by time, newest first; no time sorts as midnight")
+    func sameDayOrder() throws {
+        func post(_ name: String, _ date: String) throws -> IndexedPost {
+            try #require(IndexedPost(path: "_posts/2026-12-03-\(name).md", blobOid: name,
+                                     text: "---\nlayout: micro\ndate: \(date)\n---\nHi\n"))
+        }
+        let index = PostIndex(treeOid: "t", posts: [
+            try post("z-morning", "2026-12-03 08:15:00 -0600"),
+            try post("a-evening", "2026-12-03 21:40:00 -0600"),
+            try post("m-untimed", "2026-12-03"),
+            try post("b-noon", "2026-12-03 12:00"),
+        ], updatedAt: .now)
+        #expect(index.posts.map(\.slug) == ["a-evening", "b-noon", "z-morning", "m-untimed"])
+        #expect(index.posts.first?.time == PostTime(hour: 21, minute: 40, utcOffset: -21_600))
+    }
+
     @Test("Summaries are trimmed at a word boundary")
     func summaryLength() {
         let body = "\n" + String(repeating: "word ", count: 100)
