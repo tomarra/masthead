@@ -339,6 +339,36 @@ public actor GitHubClient {
         }
     }
 
+    // MARK: Issues and workflows
+
+    /// Issues with every one of `labels`, newest first. Pull requests, which the issues API also lists, are left out.
+    public func issues(labels: [String], state: GitHubIssue.State = .open) async throws -> [GitHubIssue] {
+        struct Label: Decodable { let name: String }
+        struct Item: Decodable {
+            let number: Int; let node_id: String; let title: String; let state: String; let html_url: URL
+            let body: String?; let created_at: String; let updated_at: String?; let labels: [Label]?
+            let pull_request: PullRequestMarker?
+        }
+        struct PullRequestMarker: Decodable {}
+        let query = [
+            "labels=\(labels.joined(separator: ",").addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? "")",
+            "state=\(state.rawValue)", "sort=created", "direction=desc", "per_page=100",
+        ].joined(separator: "&")
+        let (data, _) = try await rest("GET", repoPath("/issues?\(query)"))
+        return try decode([Item].self, data).filter { $0.pull_request == nil }.map {
+            GitHubIssue(number: $0.number, nodeID: $0.node_id, title: $0.title, state: GitHubIssue.State(rawValue: $0.state) ?? .open,
+                  htmlURL: $0.html_url, body: $0.body ?? "", createdAt: Self.date($0.created_at) ?? .distantPast,
+                  updatedAt: Self.date($0.updated_at), labels: ($0.labels ?? []).map(\.name))
+        }
+    }
+
+    /// Starts a `workflow_dispatch` run of a workflow file, such as `site_link_check.yaml`, on `ref`.
+    /// GitHub answers 204 with no run id; the run shows up in the workflow's runs a few seconds later.
+    public func dispatchWorkflow(_ workflowFile: String, ref: String = "main") async throws {
+        struct Body: Encodable { let ref: String }
+        _ = try await rest("POST", repoPath("/actions/workflows/\(Self.escapeRef(workflowFile))/dispatches"), json: Body(ref: ref))
+    }
+
     static func date(_ string: String?) -> Date? {
         string.flatMap { try? Date($0, strategy: .iso8601) }
     }

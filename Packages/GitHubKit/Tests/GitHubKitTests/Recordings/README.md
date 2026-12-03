@@ -14,6 +14,8 @@ Recorded from the live API against `tomarra/tomarra.github.io` at `3591926` (rea
 - `check-runs.json`, `check-annotations.json`: `GET /commits/{sha}/check-runs` and `/check-runs/{id}/annotations` for a
   commit whose Validate Spelling failed (`d267ec9`, June 2026), trimmed
 - `deploy-runs.json`: `GET /actions/workflows/jekyll_deploy.yml/runs?head_sha=…`, trimmed
+- `issues-link-report.json`: `GET /repos/{o}/{r}/issues?labels=automated%20issue&state=open` (Dec 2026, the open
+  "Link Checker Report" #101), trimmed to the fields the app reads
 
 Written by hand from GitHub's documented response shapes, because recording them would change the
 site repo (branches, commits, PRs):
@@ -27,5 +29,8 @@ site repo (branches, commits, PRs):
 - `ready-for-review.json`: GraphQL `markPullRequestReadyForReview`
 - `auto-merge.json`, `auto-merge-clean.json`: GraphQL `enablePullRequestAutoMerge`, and its error when the PR can merge now
 - `pull-merge.json`, `pull-merge-not-mergeable.json`: `PUT /repos/{o}/{r}/pulls/{n}/merge` (200; 405)
+- `issues-with-pull.json`: `GET /repos/{o}/{r}/issues`, one pull request (which the issues API lists too) and one issue with a null body
+- `dispatch-forbidden.json`: `POST /actions/workflows/{file}/dispatches` with a token lacking Actions write (403); a
+  dispatch that works answers 204 with no body
 
 Re-record the hand-written ones against a scratch repo once one exists, and check the shapes still match.

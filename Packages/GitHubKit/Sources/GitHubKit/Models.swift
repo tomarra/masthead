@@ -211,6 +211,43 @@ public struct WorkflowRun: Hashable, Sendable, Identifiable {
     }
 }
 
+/// An issue, such as the link checker's weekly "Link Checker Report".
+public struct GitHubIssue: Hashable, Sendable, Identifiable, Codable {
+    public enum State: String, Hashable, Sendable, Codable {
+        case open, closed, all
+    }
+
+    public let number: Int
+    public let nodeID: String
+    public let title: String
+    public let state: State
+    public let htmlURL: URL
+    public let body: String
+    public let createdAt: Date
+    public let updatedAt: Date?
+    public let labels: [String]
+
+    public var id: Int { number }
+
+    public init(number: Int, nodeID: String = "", title: String, state: State = .open, htmlURL: URL, body: String,
+                createdAt: Date, updatedAt: Date? = nil, labels: [String] = []) {
+        self.number = number
+        self.nodeID = nodeID
+        self.title = title
+        self.state = state
+        self.htmlURL = htmlURL
+        self.body = body
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.labels = labels
+    }
+}
+
+extension CharacterSet {
+    /// A query value: unreserved characters only, so `,` `&` `=` and spaces are encoded.
+    static let urlQueryValueAllowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~,"))
+}
+
 /// What the signed-in token can do on the site repo.
 public struct RepositoryAccess: Hashable, Sendable {
     public let nameWithOwner: String

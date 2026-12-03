@@ -21,7 +21,8 @@ let package = Package(
             path: "Tests",
             sources: ["SiteKitTests"],
             // A copy of the site's _posts/ and sitemap; refresh with scripts/update-site-fixtures.sh.
-            resources: [.copy("Fixtures")]
+            // LinkReports: "Link Checker Report" issue bodies (see its README).
+            resources: [.copy("Fixtures"), .copy("LinkReports")]
         ),
     ]
 )

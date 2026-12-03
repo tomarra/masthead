@@ -11,13 +11,16 @@ import SyncEngine
 ///       xcrun simctl launch booted com.tomarra.masthead
 ///
 /// `MASTHEAD_DEMO_OPEN=<slug>` opens that post, and `MASTHEAD_DEMO_PANE=preview` starts on the preview.
-/// `MASTHEAD_DEMO_DRAFT=<slug>` opens that post as a new draft.
+/// `MASTHEAD_DEMO_DRAFT=<slug>` opens that post as a new draft. `MASTHEAD_DEMO_SECTION=link-health` starts on
+/// Link health, with a sample report.
 /// Drafts sync to an in-memory GitHub that starts empty each launch. Site › Dictionary edits
 /// `cspell.json` beside that folder (the SiteKit fixtures have one) on another in-memory GitHub.
 enum DemoMode {
     static var openSlug: String? { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_OPEN"] }
     /// `MASTHEAD_DEMO_DRAFT=<slug>` starts a draft from that post's text and opens it.
     static var draftSlug: String? { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_DRAFT"] }
+    /// `MASTHEAD_DEMO_SECTION=link-health` starts on Link health.
+    static var startsOnLinkHealth: Bool { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_SECTION"] == "link-health" }
     static var startsOnPreview: Bool { ProcessInfo.processInfo.environment["MASTHEAD_DEMO_PANE"] == "preview" }
 
     static var postsDirectory: URL? {
@@ -56,6 +59,41 @@ extension DemoMode {
             files[CSpellDictionary.path] = text
         }
         return SiteMaintenance(remote: InMemoryGitHub(main: files))
+    }
+
+    /// Demo Link health: an in-memory GitHub whose `main` holds the demo posts and the site's
+    /// `.lycheeignore`, with one "Link Checker Report" naming links in two of those posts (when present).
+    @MainActor
+    static func linkHealth() -> LinkHealth {
+        guard let directory = postsDirectory else { return LinkHealth(remote: nil) }
+        var files: [String: String] = [".lycheeignore": ".*%7B%7B.*\n.*localhost.*\n.*twitter\\.com.*\n"]
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path())) ?? []
+        for name in names where name.hasSuffix(".md") {
+            files["_posts/\(name)"] = try? String(contentsOf: directory.appending(path: name), encoding: .utf8)
+        }
+        let github = InMemoryGitHub(main: files)
+        github.addIssue(GitHubIssue(
+            number: 101, title: LinkCheckReport.issueTitle,
+            htmlURL: URL(string: "https://github.com/\(Site.owner)/\(Site.repo)/issues/101")!,
+            body: """
+            ## Errors per input
+
+            ### Errors in _posts/2014-09-25-Nokia-Portable-Wireless-Speker-Review.md
+
+            * [404] <http://www.microsoft.com/en/mobile/accessory/md-12/> (at 37:28) | Rejected status code: Not Found
+
+            ### Errors in _posts/2025-01-29-DeepSeek-OpenAI.md
+
+            * [410] <https://www.theverge.com/news/601195/openai-evidence-deepseek-distillation-ai-data> (at 4:11) | Rejected status code: Gone
+
+            ### Timeouts in _posts/2011-06-22-GitHub-for-Mac.md
+
+            * [TIMEOUT] <https://github.com/apps/desktop> (at 10:17) | Request timed out
+            * [ERR] <https://www.git-tower.com/> (at 12:9) | Network error: too many redirects
+            """,
+            createdAt: Calendar.current.date(byAdding: .day, value: -3, to: .now) ?? .now,
+            labels: ["report", LinkCheckReport.issueLabel]))
+        return LinkHealth(remote: github, archive: WaybackArchive(), live: nil)
     }
 }
 

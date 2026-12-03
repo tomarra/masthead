@@ -57,5 +57,5 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 - `scripts/record-live-posts.py`: refresh the live-site text PreviewKit's "every post previews like the
   live site" test compares against (run after `update-site-fixtures.sh`).
 - Debug builds: `MASTHEAD_DEMO_POSTS=<dir>` skips sign-in and reads posts from a folder
-  (`MASTHEAD_DEMO_OPEN=<slug>`, `MASTHEAD_DEMO_PANE=preview`); see `Masthead/App/DemoMode.swift`.
+  (`MASTHEAD_DEMO_OPEN=<slug>`, `MASTHEAD_DEMO_PANE=preview`, `MASTHEAD_DEMO_SECTION=link-health`); see `Masthead/App/DemoMode.swift`.
   On a simulator, prefix them with `SIMCTL_CHILD_`.

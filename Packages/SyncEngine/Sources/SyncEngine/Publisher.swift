@@ -223,13 +223,20 @@ public struct Publisher: Sendable {
     public func merge(_ draft: Draft) async throws -> Draft {
         guard let state = draft.remote, let ref = state.pullRequest else { return draft }
         var draft = draft
-        let pr = try await remote.pullRequest(number: ref.number)
-        let sha = try await remote.mergePullRequest(number: pr.number, commitTitle: Self.commitTitle(pr), sha: state.headOid)
-        // The repo deletes merged branches; this covers it being switched off.
-        try? await remote.deleteBranch(state.branch)
+        let sha = try await merge(pullRequest: ref.number, expectedHead: state.headOid, branch: state.branch)
         if draft.publishing == nil { draft.publishing = Draft.Publishing(requestedAt: now(), mergeWhenGreen: false) }
         draft.publishing?.mergeCommitSHA = sha
         return draft
+    }
+
+    /// Squash-merges any pull request with its title as the commit, as long as its head is still
+    /// `expectedHead`, then deletes `branch`. Returns the merge commit's sha.
+    public func merge(pullRequest number: Int, expectedHead: String, branch: String) async throws -> String {
+        let pr = try await remote.pullRequest(number: number)
+        let sha = try await remote.mergePullRequest(number: pr.number, commitTitle: Self.commitTitle(pr), sha: expectedHead)
+        // The repo deletes merged branches; this covers it being switched off.
+        try? await remote.deleteBranch(branch)
+        return sha
     }
 
     /// Records a merge seen in a status read (auto-merge, or the web).
