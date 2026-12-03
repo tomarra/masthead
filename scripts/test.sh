@@ -97,3 +97,7 @@ run "macOS  Release build" macos-release xcodebuild build $pinned -project Masth
     -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$derived/release" \
     CODE_SIGNING_ALLOWED=NO
 scripts/ci/check-release-app.sh "$derived/release/Build/Products/Release/Masthead.app"
+# The build above is unsigned, so the hardened runtime notarization needs shows only in the settings.
+xcodebuild -showBuildSettings -project Masthead.xcodeproj -scheme Masthead -configuration Release \
+    -destination 'generic/platform=macOS' 2> /dev/null | grep -q '^ *ENABLE_HARDENED_RUNTIME = YES$' ||
+    { echo "FAIL (macOS): ENABLE_HARDENED_RUNTIME isn't YES, so notarization would refuse the app" >&2; exit 1; }
