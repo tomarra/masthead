@@ -66,6 +66,10 @@ public struct Publisher: Sendable {
     /// The checks the `main` ruleset requires; shown first, in this order.
     public static let requiredChecks = ["Validate PR Title", "Validate Build", "Validate Spelling"]
     public static let deployWorkflow = "jekyll_deploy.yml"
+    /// How long after Publish a PR GitHub still reports as a draft counts as ready: REST reads lag the
+    /// GraphQL change by a few seconds. Past it, GitHub is believed, so a draft stuck by an earlier
+    /// failed Publish shows Publish again.
+    static let readyLag: TimeInterval = 60
 
     public init(remote: any DraftRemote, images: (any DraftImageSource)? = nil, live: (any LiveCheck)? = nil,
                 base: String = Site.defaultBranch, now: @escaping @Sendable () -> Date = { .now }) {
@@ -81,7 +85,7 @@ public struct Publisher: Sendable {
     public func status(of draft: Draft) async throws -> PublishStatus? {
         guard let number = draft.remote?.pullRequest?.number else { return nil }
         return try await status(pullRequest: number, spellingPath: draft.remote?.path ?? draft.path.repoPath,
-                                isPublishing: draft.publishing != nil,
+                                isPublishing: draft.publishing.map { now().timeIntervalSince($0.requestedAt) < Self.readyLag } ?? false,
                                 livePath: String(draft.path.permalink.dropFirst()))
     }
 

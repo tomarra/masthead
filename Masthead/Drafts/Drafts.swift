@@ -361,7 +361,10 @@ final class Drafts {
                 persist(adopted)
             }
             drafts.sort { $0.updatedAt > $1.updatedAt }
-            problem = nil
+            // The rest came in; say which PRs couldn't be read, and try them again next refresh.
+            problem = result.failures.isEmpty ? nil
+                : "Couldn't read \(result.failures.count == 1 ? "a draft PR" : "\(result.failures.count) draft PRs") from GitHub: "
+                    + result.failures.joined(separator: "; ")
         } catch {
             problem = Session.describe(error)
             return
@@ -437,7 +440,7 @@ final class Drafts {
 
     /// Drafts published from here that haven't gone live (or been closed) yet.
     var inFlight: [Draft] {
-        drafts.filter { $0.publishing != nil && $0.remote?.pullRequest != nil && PublishNotice.isInFlight(statuses[$0.id]?.stage) }
+        drafts.filter { $0.publishing != nil && $0.remote?.pullRequest != nil && PublishNotice.isInFlight(statuses[$0.id], now: now()) }
     }
 
     /// Rereads every in-flight draft's checks, merge and deploy: the app's own polling, and iOS's
