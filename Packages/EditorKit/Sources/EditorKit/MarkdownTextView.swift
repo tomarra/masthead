@@ -218,15 +218,17 @@ public struct MarkdownEditor: View {
     ///     Otherwise it pastes as text, or as a link around selected text.
     ///   - insertImage: the iPhone keyboard bar's image button.
     ///   - resolveImage: a filename in `images/posts/` as a local file or web address, for Write mode's cards.
+    ///   - knownWords: words the system spell checker accepts, such as the site's cspell list.
     public init(text: Binding<String>, fontSize: CGFloat = 14, mode: EditorMode = .markdown, proxy: MarkdownEditorProxy? = nil,
                 flaggedWords: Set<String> = [], imageIntake: ImageIntake? = nil, pasteURL: ((URL) -> Bool)? = nil,
-                insertImage: (() -> Void)? = nil, resolveImage: ((String) -> URL?)? = nil) {
+                insertImage: (() -> Void)? = nil, resolveImage: ((String) -> URL?)? = nil, knownWords: Set<String> = []) {
         _text = text
         self.fontSize = fontSize
         self.mode = mode
         self.proxy = proxy
         self.flaggedWords = flaggedWords
-        behavior = EditorBehavior(imageIntake: imageIntake, pasteURL: pasteURL, insertImage: insertImage, resolveImage: resolveImage)
+        behavior = EditorBehavior(imageIntake: imageIntake, pasteURL: pasteURL, insertImage: insertImage, resolveImage: resolveImage,
+                                  knownWords: knownWords)
     }
 
     public var body: some View {
@@ -352,6 +354,8 @@ class TextViewCoordinator: NSObject {
     var fontSize: CGFloat = 14
     var flagged: Set<String> = []
     var mode: EditorMode = .markdown
+    /// The known words last handed to the spell checker; nil before the first.
+    var knownWords: Set<String>?
 
     /// True while text from outside goes in, so the view's change callback doesn't echo it back.
     var isApplyingOutsideEdit = false
@@ -427,6 +431,8 @@ struct EditorBehavior {
     var insertImage: (() -> Void)?
     /// A filename in `images/posts/`, as a local file or web address, for Write mode's cards.
     var resolveImage: ((String) -> URL?)?
+    /// Words the system spell checker accepts: the site's cspell list.
+    var knownWords: Set<String> = []
 }
 
 #if os(macOS)
@@ -493,6 +499,10 @@ private struct TextViewRepresentable: NSViewRepresentable {
         guard let textView = scroll.documentView as? MarkdownNSTextView, let storage = textView.textStorage else { return }
         textView.behavior = behavior
         textView.isEditable = onChange != nil
+        if coordinator.knownWords != behavior.knownWords {
+            coordinator.knownWords = behavior.knownWords
+            KnownWords.apply(behavior.knownWords, to: textView)
+        }
         // A new mode, font size (Settings) or flagged words restyle the text in place.
         if coordinator.flagged != flagged || coordinator.fontSize != fontSize || coordinator.mode != mode {
             coordinator.flagged = flagged
@@ -590,6 +600,10 @@ private struct TextViewRepresentable: UIViewRepresentable {
         coordinator.cards.resolve = behavior.resolveImage ?? { _ in nil }
         view.behavior = behavior
         view.isEditable = onChange != nil
+        if coordinator.knownWords != behavior.knownWords, !behavior.knownWords.isEmpty {
+            coordinator.knownWords = behavior.knownWords
+            KnownWords.apply(behavior.knownWords)
+        }
         if coordinator.flagged != flagged || coordinator.fontSize != fontSize || coordinator.mode != mode {
             coordinator.flagged = flagged
             coordinator.fontSize = fontSize

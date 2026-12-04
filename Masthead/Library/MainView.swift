@@ -142,6 +142,8 @@ private struct SplitView: View {
                 // Pick up what the share extensions, widget and intents left, then sync it.
                 drafts.importCaptures()
                 Task { await drafts.refresh() }
+                // A dictionary change merged elsewhere: the editor's spell checker follows it.
+                Task { await library.refreshKnownWords() }
             @unknown default:
                 break
             }
@@ -192,6 +194,7 @@ private struct SplitView: View {
             }
             #endif
             await library.refreshStyles()
+            await library.refreshKnownWords()
             await linkHealth.refresh()
             await drafted
         }

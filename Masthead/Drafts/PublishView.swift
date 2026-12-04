@@ -77,6 +77,9 @@ struct PublishView: View {
                         .padding(12)
                         .background(.red.opacity(0.08), in: .rect(cornerRadius: 10))
                 }
+                if draft.publishing == nil, !draft.imagesMissingAlt.isEmpty {
+                    missingAltNotice(draft.imagesMissingAlt)
+                }
                 layout {
                     VStack(alignment: .leading, spacing: 16) {
                         summaryCard(draft, status: status)
@@ -93,6 +96,22 @@ struct PublishView: View {
             .padding(20)
         }
         .background(.background.secondary)
+    }
+
+    /// Alt text is required before Publish: what's missing, and the way back to the editor.
+    private func missingAltNotice(_ images: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(images.count == 1 ? "1 image needs alt text before publishing" : "\(images.count) images need alt text before publishing",
+                  systemImage: "text.below.photo")
+                .font(.headline)
+                .foregroundStyle(.orange)
+            Text(images.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            Text("Describe each image for people using a screen reader: in Write mode, on its card; in Markdown, between the square brackets.")
+                .font(.callout)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.orange.opacity(0.08), in: .rect(cornerRadius: 10))
     }
 
     // MARK: Left column
@@ -165,7 +184,8 @@ struct PublishView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(busy || draft.remote?.pullRequest == nil || draft.conflict != nil || draft.syncBlocker != nil)
+                .disabled(busy || draft.remote?.pullRequest == nil || draft.conflict != nil || draft.syncBlocker != nil
+                          || !draft.imagesMissingAlt.isEmpty)
             } else if status?.stage == .readyToMerge, status?.pullRequest.autoMergeEnabled == false {
                 Button {
                     Task { await drafts.merge(id) }

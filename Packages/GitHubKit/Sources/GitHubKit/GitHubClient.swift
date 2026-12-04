@@ -16,15 +16,19 @@ public actor GitHubClient {
     private var conditional: [String: (etag: String, body: Foundation.Data)] = [:]
     static let conditionalCapacity = 256
     private let now: @Sendable () -> Date
+    /// Called whenever GitHub answers 401: the token was revoked, expired or replaced.
+    private let onUnauthorized: (@Sendable () -> Void)?
 
     public init(
         token: String,
         repository: Repository = .site,
         transport: any HTTPTransport = URLSessionTransport(),
         apiURL: URL = URL(string: "https://api.github.com")!,
-        now: @escaping @Sendable () -> Date = { .now }
+        now: @escaping @Sendable () -> Date = { .now },
+        onUnauthorized: (@Sendable () -> Void)? = nil
     ) {
         self.now = now
+        self.onUnauthorized = onUnauthorized
         self.token = token
         self.repository = repository
         self.transport = transport
@@ -488,6 +492,7 @@ public actor GitHubClient {
             }
             return (data, response)
         case 401:
+            onUnauthorized?()
             throw GitHubError.unauthorized
         case 403, 429:
             // The primary limit sends remaining 0; secondary limits send Retry-After.

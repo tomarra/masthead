@@ -27,7 +27,7 @@ struct SessionTests {
     static let token = "github_pat_11AAAAAAA0123456789_abcdefghijklmnopqrstuvwxyz"
 
     func session(_ transport: StubTransport, store: InMemoryTokenStore = InMemoryTokenStore(), now: Date = .now) -> Session {
-        Session(store: store, makeClient: { GitHubClient(token: $0, transport: transport) }, now: { now })
+        Session(store: store, makeClient: { GitHubClient(token: $0, transport: transport, onUnauthorized: $1) }, now: { now })
     }
 
     @Test("A good token is verified, saved and signs in")
@@ -85,6 +85,26 @@ struct SessionTests {
         #expect(session.problem != nil)
     }
 
+    @Test("A token refused while signed in goes back to sign-in; an older token's refusal doesn't")
+    func refusedWhileSignedIn() async throws {
+        let store = InMemoryTokenStore(token: Self.token)
+        let transport = SwitchableTransport()
+        let session = Session(store: store, makeClient: { GitHubClient(token: $0, transport: transport, onUnauthorized: $1) })
+        await session.restore()
+        guard case .signedIn = session.state else { Issue.record("\(session.state)"); return }
+
+        session.tokenRefused("github_pat_an_older_token")
+        guard case .signedIn = session.state else { Issue.record("an older token signed out: \(session.state)"); return }
+
+        let client = try #require(session.client())
+        transport.set(status: 401)
+        await #expect(throws: GitHubError.self) { _ = try await client.branchHead("main") }
+        for _ in 0..<100 where session.state != .signedOut { await Task.yield() }
+        #expect(session.state == .signedOut)
+        #expect(try store.load() == nil)
+        #expect(session.problem?.contains("stopped accepting") == true)
+    }
+
     @Test("Launch offline stays signed in")
     func restoreOffline() async throws {
         let store = InMemoryTokenStore(token: Self.token)
@@ -126,5 +146,17 @@ struct SessionTests {
         #expect(dict["pull_requests"] == "write")
         #expect(dict["workflows"] == nil)
         #expect(dict["target_name"] == "tomarra")
+    }
+}
+
+/// `StubTransport` whose status can change partway through a test.
+final class SwitchableTransport: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var status = 200
+
+    func set(status: Int) { lock.withLock { self.status = status } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await StubTransport(status: lock.withLock { status }).send(request)
     }
 }
