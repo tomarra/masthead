@@ -65,6 +65,7 @@ struct MastheadCommands: Commands {
     @FocusedValue(\.focusMode) private var focusMode
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
+    @AppStorage("previewHomeCard") private var homeCard = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -167,6 +168,7 @@ struct MastheadCommands: Commands {
             Toggle("Preview Beside Text", isOn: $showsPreviewBeside)
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Preview at Phone Width", isOn: $phoneWidth)
+            Toggle("Preview as Home-Page Card", isOn: $homeCard)
             Picker("Show", selection: pane ?? .constant(.markdown)) {
                 ForEach(WorkspacePane.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -193,6 +195,7 @@ struct MastheadCommands: Commands {
             go("Published", to: .published, key: "2")
             go("Link Health", to: .linkHealth, key: "3")
             go("Dictionary", to: .dictionary, key: "4")
+            go("Activity", to: .activity, key: "5")
         }
     }
 

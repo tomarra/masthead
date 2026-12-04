@@ -97,3 +97,4 @@ What has to exist once, outside this repository, before the first release:
     - `com.tomarra.masthead.widgets`: the quick-note widget and Control Center control (`MastheadWidgets`), iOS and macOS.
     - `com.tomarra.masthead.share-link`: the link share extension (`LinkShareExtension`), iOS and macOS.
     - `com.tomarra.masthead.share-photos`: the Photos share extension (`PhotoShareExtension`), iOS and macOS.
+9. **iCloud (key-value storage)** enabled on the `com.tomarra.masthead` App ID, for the preferences `PreferenceSync` keeps in step across devices (`com.apple.developer.ubiquity-kvstore-identifier`). Enabling the iCloud capability is enough; no container is needed. Test runs sign ad hoc without it, and preferences then stay local.

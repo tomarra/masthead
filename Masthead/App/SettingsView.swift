@@ -2,7 +2,7 @@ import MediaKit
 import SiteKit
 import SwiftUI
 
-/// Preferences shared by every platform, in `UserDefaults`.
+/// Preferences shared by every platform, in `UserDefaults`, kept in step across devices by `PreferenceSync`.
 enum Preferences {
     /// The editor's font size, in points.
     static let editorFontSizeKey = "editorFontSize"
@@ -107,6 +107,7 @@ private struct EditorSettings: View {
     @AppStorage(Preferences.editorFontSizeKey) private var fontSize = Preferences.defaultEditorFontSize
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
+    @AppStorage("previewHomeCard") private var homeCard = false
 
     var body: some View {
         Group {
@@ -115,6 +116,11 @@ private struct EditorSettings: View {
             }
             Toggle("Show the preview beside the markdown when there's room", isOn: $showsPreviewBeside)
             Toggle("Preview at iPhone width", isOn: $phoneWidth)
+            Toggle("Preview as a home-page card", isOn: $homeCard)
+            Text("Editor, preview and image settings sync to your other devices through iCloud.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

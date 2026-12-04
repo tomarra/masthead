@@ -21,7 +21,8 @@ struct AppModelTests {
             return Workspace(library: library,
                              drafts: Drafts(store: DraftStore(directory: root.appending(path: "drafts")), remote: nil),
                              site: SiteMaintenance(remote: nil),
-                             linkHealth: LinkHealth(remote: nil))
+                             linkHealth: LinkHealth(remote: nil),
+                             activity: ActivityFeed(source: nil))
         }
     }
 

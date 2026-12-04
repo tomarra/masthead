@@ -4,7 +4,7 @@ import GitHubKit
 
 /// Branches, commits and pull requests in memory, with GitHub's rules for stale heads and duplicates.
 /// Debug builds only: for tests, and for demo mode's drafts.
-public final class InMemoryGitHub: LinkHealthRemote, @unchecked Sendable {
+public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private var branches: [String: String] = [:]   // name → head oid
     private var trees: [String: [String: String]] = [:]  // oid → path → text
@@ -17,6 +17,8 @@ public final class InMemoryGitHub: LinkHealthRemote, @unchecked Sendable {
     private var deploys: [String: [WorkflowRun]] = [:]  // merge sha → runs
     private var autoMerge: Set<Int> = []
     private var mergeCommits: [Int: String] = [:]
+    private var mergedDates: [Int: Date] = [:]
+    public private(set) var reruns: [Int] = []
     private var bodies: [Int: String] = [:]  // PR number → body
     private var issueList: [GitHubIssue] = []
     /// Workflow files dispatched, in order.
@@ -253,6 +255,21 @@ public final class InMemoryGitHub: LinkHealthRemote, @unchecked Sendable {
         }
     }
 
+    public func recentlyClosedPullRequests(base: String, count: Int) async throws -> [PullRequest] {
+        try record("recentlyClosedPullRequests")
+        return lock.withLock { prs.values.filter { $0.state != .open }.sorted { $0.number > $1.number }.prefix(count) }.map(refreshed)
+    }
+
+    public func recentWorkflowRuns(workflowFile: String, count: Int) async throws -> [WorkflowRun] {
+        try record("recentWorkflowRuns \(workflowFile)")
+        return lock.withLock { Array(deploys.values.joined().sorted { $0.id > $1.id }.prefix(count)) }
+    }
+
+    public func rerunFailedJobs(runID: Int) async throws {
+        try record("rerunFailedJobs \(runID)")
+        lock.withLock { reruns.append(runID) }
+    }
+
     public func dispatchWorkflow(_ workflowFile: String, ref: String) async throws {
         try record("dispatchWorkflow \(workflowFile) \(ref)")
         lock.withLock { dispatched.append(workflowFile) }
@@ -267,6 +284,7 @@ public final class InMemoryGitHub: LinkHealthRemote, @unchecked Sendable {
         let oid = store(tree, on: "main")
         branches.removeValue(forKey: pr.headRef)
         mergeCommits[pr.number] = oid
+        mergedDates[pr.number] = Date()
         autoMerge.remove(pr.number)
         update(pr.number) { $0.state = .merged; $0.headSHA = head }
         // GitHub closes the issues a merged PR's description says it closes.
@@ -313,7 +331,8 @@ public final class InMemoryGitHub: LinkHealthRemote, @unchecked Sendable {
         lock.withLock {
             PullRequest(number: pr.number, nodeID: pr.nodeID, htmlURL: pr.htmlURL, title: pr.title, state: pr.state,
                         isDraft: pr.isDraft, headRef: pr.headRef, headSHA: branches[pr.headRef] ?? pr.headSHA, baseRef: pr.baseRef,
-                        mergeCommitSHA: pr.state == .merged ? mergeCommits[pr.number] : nil, autoMergeEnabled: autoMerge.contains(pr.number))
+                        mergeCommitSHA: pr.state == .merged ? mergeCommits[pr.number] : nil, autoMergeEnabled: autoMerge.contains(pr.number),
+                        mergedAt: pr.state == .merged ? mergedDates[pr.number] : nil)
         }
     }
 }

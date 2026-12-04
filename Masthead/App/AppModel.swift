@@ -40,7 +40,7 @@ final class AppModel {
         #if DEBUG
         if let library = DemoMode.library() {
             workspace = Workspace(library: library, drafts: DemoMode.drafts(), site: DemoMode.site(),
-                                  linkHealth: DemoMode.linkHealth())
+                                  linkHealth: DemoMode.linkHealth(), activity: ActivityFeed(source: InMemoryGitHub()))
             isDemo = true
         }
         #endif
@@ -93,13 +93,15 @@ struct Workspace {
     let drafts: Drafts
     let site: SiteMaintenance
     let linkHealth: LinkHealth
+    let activity: ActivityFeed
 
     /// Talks to GitHub with the signed-in token, and shares drafts with the extensions.
     static func live(_ client: GitHubClient) -> Workspace {
         Workspace(library: Library(source: client),
                   drafts: Drafts(remote: client, captures: .shared(), draftList: .shared()),
                   site: SiteMaintenance(remote: client),
-                  linkHealth: LinkHealth(remote: client))
+                  linkHealth: LinkHealth(remote: client),
+                  activity: ActivityFeed(source: client))
     }
 }
 

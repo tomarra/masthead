@@ -9,13 +9,22 @@ public actor GitHubClient {
 
     /// The most recent rate-limit headers seen, for the polling budget.
     public private(set) var rateLimit: RateLimit?
+    /// After GitHub says the limit is spent, requests fail here until this time instead of asking again.
+    public private(set) var pausedUntil: Date?
+    /// The last ETag and body of each GET, so polling an unchanged URL gets a 304, which GitHub
+    /// doesn't count against the rate limit.
+    private var conditional: [String: (etag: String, body: Foundation.Data)] = [:]
+    static let conditionalCapacity = 256
+    private let now: @Sendable () -> Date
 
     public init(
         token: String,
         repository: Repository = .site,
         transport: any HTTPTransport = URLSessionTransport(),
-        apiURL: URL = URL(string: "https://api.github.com")!
+        apiURL: URL = URL(string: "https://api.github.com")!,
+        now: @escaping @Sendable () -> Date = { .now }
     ) {
+        self.now = now
         self.token = token
         self.repository = repository
         self.transport = transport
@@ -329,14 +338,43 @@ public actor GitHubClient {
     public func workflowRuns(workflowFile: String, headSHA: String) async throws -> [WorkflowRun] {
         struct Run: Decodable {
             let id: Int; let head_sha: String; let status: String; let conclusion: String?
-            let html_url: URL; let run_started_at: String?; let updated_at: String?
+            let html_url: URL; let run_started_at: String?; let updated_at: String?; let display_title: String?
         }
         struct Page: Decodable { let workflow_runs: [Run] }
         let (data, _) = try await rest("GET", repoPath("/actions/workflows/\(workflowFile)/runs?head_sha=\(headSHA)&per_page=10"))
         return try decode(Page.self, data).workflow_runs.map {
             WorkflowRun(id: $0.id, headSHA: $0.head_sha, outcome: RunOutcome(status: $0.status, conclusion: $0.conclusion),
-                        htmlURL: $0.html_url, startedAt: Self.date($0.run_started_at), updatedAt: Self.date($0.updated_at))
+                        htmlURL: $0.html_url, startedAt: Self.date($0.run_started_at), updatedAt: Self.date($0.updated_at),
+                        title: $0.display_title)
         }
+    }
+
+    // MARK: Activity
+
+    /// The newest runs of a workflow file on any commit, such as the last few deploys.
+    public func recentWorkflowRuns(workflowFile: String, count: Int = 10) async throws -> [WorkflowRun] {
+        struct Run: Decodable {
+            let id: Int; let head_sha: String; let status: String; let conclusion: String?
+            let html_url: URL; let run_started_at: String?; let updated_at: String?; let display_title: String?
+        }
+        struct Page: Decodable { let workflow_runs: [Run] }
+        let (data, _) = try await rest("GET", repoPath("/actions/workflows/\(workflowFile)/runs?per_page=\(count)"))
+        return try decode(Page.self, data).workflow_runs.map {
+            WorkflowRun(id: $0.id, headSHA: $0.head_sha, outcome: RunOutcome(status: $0.status, conclusion: $0.conclusion),
+                        htmlURL: $0.html_url, startedAt: Self.date($0.run_started_at), updatedAt: Self.date($0.updated_at),
+                        title: $0.display_title)
+        }
+    }
+
+    /// Closed pull requests against `base`, most recently updated first. Merged ones have `mergedAt`.
+    public func recentlyClosedPullRequests(base: String = "main", count: Int = 20) async throws -> [PullRequest] {
+        let (data, _) = try await rest("GET", repoPath("/pulls?state=closed&base=\(base)&sort=updated&direction=desc&per_page=\(count)"))
+        return try decode([PullRequestResponse].self, data).map(\.pullRequest)
+    }
+
+    /// Runs a workflow run's failed jobs again, such as a deploy that hit a flaky step.
+    public func rerunFailedJobs(runID: Int) async throws {
+        _ = try await rest("POST", repoPath("/actions/runs/\(runID)/rerun-failed-jobs"))
     }
 
     // MARK: Issues and workflows
@@ -409,22 +447,42 @@ public actor GitHubClient {
     }
 
     private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if let pausedUntil, now() < pausedUntil { throw GitHubError.rateLimited(resetAt: pausedUntil) }
         var request = request
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("Masthead", forHTTPHeaderField: "User-Agent")
+        // The ETags below do the caching; URLSession's own cache would hide the 304s.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let key = request.httpMethod == "GET" ? request.url?.absoluteString : nil
+        let cached = key.flatMap { conditional[$0] }
+        if let cached { request.setValue(cached.etag, forHTTPHeaderField: "If-None-Match") }
 
         let (data, response) = try await transport.send(request)
         rateLimit = Self.parseRateLimit(response) ?? rateLimit
 
         switch response.statusCode {
+        case 304 where cached != nil:
+            return (cached!.body, response)
         case 200..<300:
+            if let key {
+                if let etag = response.value(forHTTPHeaderField: "ETag") {
+                    if conditional.count >= Self.conditionalCapacity, conditional[key] == nil { conditional.removeAll() }
+                    conditional[key] = (etag, data)
+                } else {
+                    conditional[key] = nil
+                }
+            }
             return (data, response)
         case 401:
             throw GitHubError.unauthorized
         case 403, 429:
-            if response.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || response.statusCode == 429 {
-                throw GitHubError.rateLimited(resetAt: rateLimit?.resetAt)
+            // The primary limit sends remaining 0; secondary limits send Retry-After.
+            let retryAfter = response.value(forHTTPHeaderField: "retry-after").flatMap(TimeInterval.init)
+            if response.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || response.statusCode == 429 || retryAfter != nil {
+                let resetAt = retryAfter.map { now().addingTimeInterval($0) } ?? rateLimit?.resetAt ?? now().addingTimeInterval(60)
+                pausedUntil = resetAt
+                throw GitHubError.rateLimited(resetAt: resetAt)
             }
             throw GitHubError.forbidden(message: Self.errorMessage(data))
         case 404:
@@ -514,6 +572,7 @@ private struct PullRequestResponse: Decodable {
         return PullRequest(number: number, nodeID: node_id, htmlURL: html_url, title: title, state: state,
                            isDraft: draft ?? false, headRef: head.ref, headSHA: head.sha, baseRef: base.ref,
                            // GitHub fills merge_commit_sha with a test merge while open; only a merged one is real.
-                           mergeCommitSHA: state == .merged ? merge_commit_sha : nil, autoMergeEnabled: auto_merge != nil)
+                           mergeCommitSHA: state == .merged ? merge_commit_sha : nil, autoMergeEnabled: auto_merge != nil,
+                           mergedAt: GitHubClient.date(merged_at))
     }
 }

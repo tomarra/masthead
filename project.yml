@@ -83,6 +83,8 @@ targets:
         # The share extensions, widget and intents leave captures here for the app (CaptureKit).
         com.apple.security.application-groups:
           - group.com.tomarra.masthead
+        # Editor, preview and image preferences sync across devices (PreferenceSync).
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tomarra.masthead
