@@ -1,3 +1,4 @@
+import EditorKit
 import SiteKit
 import SwiftUI
 import SyncEngine
@@ -31,6 +32,8 @@ struct DraftInspector: View {
                 if draft.layout == .linkPost {
                     FrontMatterField("Link", value: draft.post?.linkURL, prompt: "https://", axis: .horizontal, focus: focus, field: .link) { value in
                         update { $0.linkURL = value }
+                        // A new link post's title from the page, if it has none yet.
+                        if let value, let url = MarkdownFormatting.webURL(in: value) { drafts.suggestTitle(for: url, in: draft.id) }
                     }
                         .textContentType(.URL)
                         #if os(iOS)

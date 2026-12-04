@@ -38,6 +38,8 @@ final class Drafts {
     /// Why the last status read or publishing action failed, for the Publish screen.
     private(set) var publishProblems: [Draft.ID: String] = [:]
     private(set) var publishing: Set<Draft.ID> = []
+    /// Sees every status read, for the "Checks passed" and "Live on tomarra.com" notifications.
+    var onStatus: ((Draft, PublishStatus) -> Void)?
     /// Shared items that couldn't become drafts yet, for the list's banner.
     var captureProblem: String?
 
@@ -114,6 +116,22 @@ final class Drafts {
     func setText(_ text: String, for id: Draft.ID) {
         edit(id) { $0.text = text }
     }
+
+    /// A link post's title from its page's metadata, when it has none yet. Waits for the link to stop
+    /// changing (it's typed a character at a time); typing a title meanwhile wins.
+    func suggestTitle(for url: URL, in id: Draft.ID) {
+        guard let draft = draft(id), draft.layout == .linkPost, (draft.title ?? "").isEmpty else { return }
+        titleTasks[id]?.cancel()
+        titleTasks[id] = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled, self.draft(id)?.post?.linkURL == url.absoluteString else { return }
+            guard let title = await LinkTitle.fetch(url), !Task.isCancelled, let current = self.draft(id),
+                  (current.title ?? "").isEmpty, var post = current.post else { return }
+            post.title = title
+            setText(post.serialized(), for: id)
+        }
+    }
+    private var titleTasks: [Draft.ID: Task<Void, Never>] = [:]
 
     /// A slug typed by hand; empty goes back to following the title.
     func setSlug(_ slug: String, for id: Draft.ID) {
@@ -360,10 +378,22 @@ final class Drafts {
             if let current = self.draft(id) {
                 let noted = Publisher.noteMerge(status, on: current)
                 if noted != current { replace(noted) }
+                onStatus?(noted, status)
             }
         } catch {
             publishProblems[id] = Session.describe(error)
         }
+    }
+
+    /// Drafts published from here that haven't gone live (or been closed) yet.
+    var inFlight: [Draft] {
+        drafts.filter { $0.publishing != nil && $0.remote?.pullRequest != nil && PublishNotice.isInFlight(statuses[$0.id]?.stage) }
+    }
+
+    /// Rereads every in-flight draft's checks, merge and deploy: the app's own polling, and iOS's
+    /// background refresh.
+    func refreshPublishing() async {
+        for draft in inFlight { await refreshStatus(draft.id) }
     }
 
     /// Publish: today's date unless kept, ready for review, and auto-merge when asked.

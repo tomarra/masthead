@@ -5,6 +5,7 @@ import SyncEngine
 struct DraftWindow: View {
     let id: Draft.ID?
     @Environment(AppModel.self) private var model
+    @State private var focus = FocusMode()
 
     var body: some View {
         Group {
@@ -12,6 +13,7 @@ struct DraftWindow: View {
                 NavigationStack {
                     DraftEditorView(library: workspace.library, drafts: workspace.drafts, id: id, isOwnWindow: true)
                 }
+                .environment(\.focusMode, focus)
             } else {
                 ContentUnavailableView("Not Signed In", systemImage: "person.crop.circle.badge.questionmark",
                                        description: Text("Sign in from the main window to open this draft."))

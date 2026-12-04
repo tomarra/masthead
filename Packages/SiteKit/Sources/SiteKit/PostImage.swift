@@ -20,6 +20,47 @@ public enum PostImage {
         return block
     }
 
+    /// One image in a pair: its file, alt text and optional caption.
+    public struct PairItem: Sendable, Equatable {
+        public var filename: String
+        public var alt: String
+        public var caption: String?
+
+        public init(filename: String, alt: String, caption: String? = nil) {
+            self.filename = filename
+            self.alt = alt
+            self.caption = caption
+        }
+    }
+
+    /// Two images side by side, in the markup the site's posts already use (and its CSS styles):
+    /// a `<div class="image-pair">` holding a `<figure>` per image, the caption in `<em>`. Ends without
+    /// a newline.
+    public static func pairMarkdown(_ items: [PairItem]) -> String {
+        var lines = ["<div class=\"image-pair\">"]
+        for item in items {
+            lines.append("  <figure>")
+            lines.append("    <img class=\"image-pair-img\" src=\"{{site.baseurl}}/\(repoPath(item.filename))\" alt=\"\(attribute(item.alt))\">")
+            if let caption = item.caption?.trimmingCharacters(in: .whitespacesAndNewlines), !caption.isEmpty {
+                lines.append("    <em>\(html(caption))</em>")
+            }
+            lines.append("  </figure>")
+        }
+        lines.append("</div>")
+        return lines.joined(separator: "\n")
+    }
+
+    private static func html(_ text: String) -> String {
+        text.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    private static func attribute(_ text: String) -> String {
+        html(text).replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
     /// Bare filenames of the `images/posts/` files the post uses: its hero `image` and every reference in
     /// the body, markdown or HTML (`<img src>` in image pairs). Order of first use, no duplicates.
     public static func referencedFilenames(in post: Post) -> [String] {

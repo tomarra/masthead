@@ -1,3 +1,4 @@
+import EditorKit
 import SiteKit
 import SwiftUI
 
@@ -9,6 +10,9 @@ struct DraftActions {
     var openInNewWindow: (() -> Void)?
     var openPullRequest: (() -> Void)?
     var addImage: (() -> Void)?
+    var addImagePair: (() -> Void)?
+    /// The editor to format, while it's on screen and editable.
+    var editor: MarkdownEditorProxy?
     var delete: () -> Void
 }
 
@@ -40,6 +44,10 @@ extension FocusedValues {
     @Entry var workspacePane: Binding<WorkspacePane>?
     /// Puts the cursor in the key window's list search field.
     @Entry var focusSearch: MenuAction?
+    /// Write or Markdown, for the draft in the key window.
+    @Entry var editorMode: Binding<EditorMode>?
+    /// Focus mode in the key window: only the text.
+    @Entry var focusMode: Binding<Bool>?
 }
 
 /// The menu bar: every command the toolbars offer, with its shortcut, so they're all findable and
@@ -53,6 +61,8 @@ struct MastheadCommands: Commands {
     @FocusedValue(\.inspectorVisibility) private var inspector
     @FocusedValue(\.workspacePane) private var pane
     @FocusedValue(\.focusSearch) private var focusSearch
+    @FocusedValue(\.editorMode) private var editorMode
+    @FocusedValue(\.focusMode) private var focusMode
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
     @Environment(\.openWindow) private var openWindow
@@ -103,6 +113,32 @@ struct MastheadCommands: Commands {
             Button("Image…") { draft?.addImage?() }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(draft?.addImage == nil)
+            Button("Image Pair…") { draft?.addImagePair?() }
+                .disabled(draft?.addImagePair == nil)
+            Divider()
+            Button("Divider") { draft?.editor?.insertDivider() }
+                .disabled(draft?.editor == nil)
+            Button("Pull Quote") { draft?.editor?.insertPullQuote() }
+                .keyboardShortcut("'", modifiers: [.command, .shift])
+                .disabled(draft?.editor == nil)
+        }
+
+        CommandMenu("Format") {
+            format("Bold", key: "b") { $0.toggle(.bold) }
+            format("Italic", key: "i") { $0.toggle(.italic) }
+            format("Link", key: "k") { $0.link() }
+            Divider()
+            format("Heading 1", key: "1", modifiers: [.command, .option]) { $0.heading(1) }
+            format("Heading 2", key: "2", modifiers: [.command, .option]) { $0.heading(2) }
+            format("Heading 3", key: "3", modifiers: [.command, .option]) { $0.heading(3) }
+            format("Body", key: "0", modifiers: [.command, .option]) { $0.heading(0) }
+            Divider()
+            format("Bulleted List", key: "7", modifiers: [.command, .shift]) { $0.toggle(.bullet) }
+            format("Numbered List", key: "9", modifiers: [.command, .shift]) { $0.toggle(.numbered) }
+            format("Quote", key: "'", modifiers: [.command, .option]) { $0.toggle(.quote) }
+            Divider()
+            format("Strikethrough", key: "x", modifiers: [.command, .shift]) { $0.toggle(.strikethrough) }
+            format("Code", key: "c", modifiers: [.command, .option]) { $0.toggle(.code) }
         }
 
         TextEditingCommands()
@@ -115,7 +151,20 @@ struct MastheadCommands: Commands {
         ToolbarCommands()
 
         CommandGroup(before: .sidebar) {
-            Toggle("Preview Beside Markdown", isOn: $showsPreviewBeside)
+            Picker("Editor", selection: editorMode ?? .constant(.write)) {
+                ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
+            }
+            .disabled(editorMode == nil)
+            Button(editorMode?.wrappedValue == .markdown ? "Switch to Write" : "Switch to Markdown") {
+                editorMode?.wrappedValue = editorMode?.wrappedValue == .markdown ? .write : .markdown
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(editorMode == nil)
+            Toggle("Focus Mode", isOn: focusMode ?? .constant(false))
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                .disabled(focusMode == nil)
+            Divider()
+            Toggle("Preview Beside Text", isOn: $showsPreviewBeside)
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Preview at Phone Width", isOn: $phoneWidth)
             Picker("Show", selection: pane ?? .constant(.markdown)) {
@@ -145,6 +194,14 @@ struct MastheadCommands: Commands {
             go("Link Health", to: .linkHealth, key: "3")
             go("Dictionary", to: .dictionary, key: "4")
         }
+    }
+
+    /// A Format command for the editor in the key window.
+    private func format(_ title: String, key: KeyEquivalent, modifiers: EventModifiers = .command,
+                        _ action: @escaping (MarkdownEditorProxy) -> Void) -> some View {
+        Button(title) { if let editor = draft?.editor { action(editor) } }
+            .keyboardShortcut(key, modifiers: modifiers)
+            .disabled(draft?.editor == nil)
     }
 
     private func go(_ title: String, to section: Library.Section, key: KeyEquivalent) -> some View {

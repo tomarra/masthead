@@ -4,13 +4,13 @@ import SwiftUI
 
 /// Which half of the workspace shows when there's room for only one.
 enum WorkspacePane: String, CaseIterable, Identifiable {
-    case markdown = "Markdown"
+    case markdown = "Text"
     case preview = "Preview"
     var id: Self { self }
 }
 
-/// Markdown beside the preview when there's room, or one at a time with a picker. Shared by published
-/// posts and drafts. A published post's toolbar adds `PreviewToggles`; drafts use View › Preview Beside Markdown.
+/// The text beside the preview when there's room, or one at a time with a picker. Shared by published
+/// posts and drafts. A published post's toolbar adds `PreviewToggles`; drafts use View › Preview Beside Text.
 struct PostWorkspace<Editor: View>: View {
     let styles: SiteStyles
     /// The file's text, for the preview.
@@ -127,7 +127,7 @@ struct PostWorkspace<Editor: View>: View {
 }
 
 /// The preview's toggles, for the toolbar of whatever shows a `PostWorkspace`. View › Preview Beside
-/// Markdown (⌥⌘P) and View › Preview at Phone Width do the same from the menu bar.
+/// Text (⌥⌘P) and View › Preview at Phone Width do the same from the menu bar.
 struct PreviewToggles: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
@@ -139,7 +139,7 @@ struct PreviewToggles: View {
         Menu {
             if sizeClass != .compact {
                 Toggle(isOn: $showsPreviewBeside) {
-                    Label("Preview Beside Markdown", systemImage: "rectangle.split.2x1")
+                    Label("Preview Beside Text", systemImage: "rectangle.split.2x1")
                 }
             }
             Toggle(isOn: $phoneWidth) {

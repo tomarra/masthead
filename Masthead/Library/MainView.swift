@@ -33,6 +33,9 @@ private struct SplitView: View {
     @SceneStorage("post") private var savedPost = ""
     @SceneStorage("draft") private var savedDraft = ""
     @State private var columns = NavigationSplitViewVisibility.all
+    /// Focus mode hides the sidebar and list; this is what to bring back after.
+    @State private var focus = FocusMode()
+    @State private var columnsBeforeFocus: NavigationSplitViewVisibility?
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -81,6 +84,19 @@ private struct SplitView: View {
                                        description: Text("Pick a post to read it and see its preview."))
             }
         }
+        .environment(\.focusMode, focus)
+        .onChange(of: focus.isOn) { _, on in
+            if on {
+                columnsBeforeFocus = columns
+                columns = .detailOnly
+            } else {
+                columns = columnsBeforeFocus ?? .all
+                columnsBeforeFocus = nil
+            }
+        }
+        // Focus mode is for the open draft: leaving it ends focus mode.
+        .onChange(of: drafts.selection) { _, _ in focus.isOn = false }
+        .onChange(of: library.section) { _, _ in focus.isOn = false }
         #if os(iOS)
         // Like Mail and Notes on iPad: opening a post makes room by hiding the sidebar.
         .onChange(of: library.selection) { _, selection in
@@ -94,6 +110,9 @@ private struct SplitView: View {
             switch phase {
             case .background, .inactive:
                 Task { await drafts.syncAllDirty() }
+                #if os(iOS)
+                model.notifier.scheduleRefresh(inFlight: !drafts.inFlight.isEmpty)
+                #endif
             case .active:
                 // Pick up what the share extensions, widget and intents left, then sync it.
                 drafts.importCaptures()
@@ -118,6 +137,14 @@ private struct SplitView: View {
             // An extension saved while the app is running (the Mac, or iPad side by side).
             for await _ in CaptureNotifications.changes() {
                 if !drafts.importCaptures().isEmpty { await drafts.syncAllDirty() }
+            }
+        }
+        // Published posts on their way to live: checks, merge and deploy, for the notifications.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: PublishNotifier.foregroundInterval)
+                await drafts.refreshPublishing()
+                model.notifier.prune(keeping: Set(drafts.drafts.map(\.id)))
             }
         }
         .onChange(of: library.section) { _, section in savedSection = section.storageKey }

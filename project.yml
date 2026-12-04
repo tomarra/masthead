@@ -67,6 +67,9 @@ targets:
             NSMessage: newNote
             NSPortName: Masthead
             NSSendTypes: [public.utf8-plain-text]
+        # iOS: background app refresh checks published posts' checks and deploys (PublishNotifier).
+        BGTaskSchedulerPermittedIdentifiers: [com.tomarra.masthead.publish-refresh]
+        UIBackgroundModes: [fetch]
     entitlements:
       path: Masthead/Masthead.entitlements
       properties:

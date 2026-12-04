@@ -7,6 +7,7 @@ import SyncEngine
 /// Publish: the PR on the left, its checks, merge and deploy on the right, and the fixes for a failing
 /// spelling check. Polls every 15 seconds while open, until the post is live.
 struct PublishView: View {
+    @Environment(AppModel.self) private var model
     let library: Library
     let drafts: Drafts
     let id: Draft.ID
@@ -156,6 +157,8 @@ struct PublishView: View {
 
             if !isPublished {
                 Button {
+                    // Notifications ("Checks passed", "Live on tomarra.com") only matter from here on.
+                    model.notifier.requestAuthorization()
                     Task { await drafts.publish(id, keepDate: keepDate, mergeWhenGreen: mergeWhenGreen) }
                 } label: {
                     Label(busy ? "Publishing…" : "Publish", systemImage: "paperplane.fill").frame(maxWidth: .infinity)

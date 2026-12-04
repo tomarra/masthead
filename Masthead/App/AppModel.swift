@@ -29,6 +29,9 @@ final class AppModel {
         let word: String
     }
 
+    /// "Checks passed" and "Live on tomarra.com" as published posts move along.
+    let notifier = PublishNotifier()
+
     private let makeWorkspace: @MainActor (GitHubClient) -> Workspace
 
     init(session: Session, makeWorkspace: @escaping @MainActor (GitHubClient) -> Workspace = Workspace.live) {
@@ -41,12 +44,32 @@ final class AppModel {
             isDemo = true
         }
         #endif
+        notifier.open = { [weak self] link in self?.link = link }
+        if let workspace { watchPublishing(workspace.drafts) }
     }
 
     /// Makes the workspace for the signed-in token, once per sign-in.
     func startWorkspace() {
         guard workspace == nil, let client = session.client() else { return }
-        workspace = makeWorkspace(client)
+        let made = makeWorkspace(client)
+        workspace = made
+        watchPublishing(made.drafts)
+    }
+
+    private func watchPublishing(_ drafts: Drafts) {
+        drafts.onStatus = { [notifier] draft, status in notifier.observe(draft, status) }
+    }
+
+    /// iOS background app refresh: checks on posts still on their way to live, and asks for another
+    /// refresh while any are. Often runs in a freshly launched app, so it signs in first.
+    func refreshPublishingInBackground() async {
+        if case .checking = session.state { await session.restore() }
+        startWorkspace()
+        guard let drafts = workspace?.drafts else { return }
+        await drafts.refreshPublishing()
+        #if os(iOS)
+        notifier.scheduleRefresh(inFlight: !drafts.inFlight.isEmpty)
+        #endif
     }
 
     /// Drops the workspace after signing out, so a new token never talks through the old client.
