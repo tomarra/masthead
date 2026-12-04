@@ -11,7 +11,7 @@ struct MainView: View {
     let workspace: Workspace
 
     var body: some View {
-        SplitView(library: workspace.library, drafts: workspace.drafts, site: workspace.site)
+        SplitView(library: workspace.library, drafts: workspace.drafts, site: workspace.site, activity: workspace.activity)
             .environment(workspace.linkHealth)
             #if os(macOS)
             // Room for the sidebar, the list and a readable editor; the window can't shrink below it.
@@ -27,6 +27,7 @@ private struct SplitView: View {
     let drafts: Drafts
     /// The Site section's maintenance PR and screens.
     let site: SiteMaintenance
+    let activity: ActivityFeed
     @Environment(\.scenePhase) private var scenePhase
     // Where the window was, for when it reopens: the section, the post and the draft.
     @SceneStorage("section") private var savedSection = ""
@@ -54,6 +55,8 @@ private struct SplitView: View {
                     DictionaryView(dictionary: site.dictionary)
                 } else if library.section == .linkHealth {
                     LinkHealthView(health: linkHealth, library: library)
+                } else if library.section == .activity {
+                    ActivityView(feed: activity)
                 } else {
                     PostListView(library: library, drafts: drafts)
                 }
@@ -80,6 +83,9 @@ private struct SplitView: View {
                         Button("New Post") { drafts.create(.post) }
                     }
                 }
+            } else if library.section == .activity {
+                ContentUnavailableView("Activity", systemImage: "clock.arrow.circlepath",
+                                       description: Text("Pick a pull request or deploy to open it on GitHub."))
             } else if library.section == .linkHealth, library.selectedPost == nil {
                 ContentUnavailableView("No Post Selected", systemImage: "link",
                                        description: Text("Pick a post in Link health to read it around the broken link."))
@@ -220,6 +226,8 @@ struct SidebarView: View {
                     .tag(Library.Section.linkHealth)
                 Label("Dictionary", systemImage: "character.book.closed")
                     .tag(Library.Section.dictionary)
+                Label("Activity", systemImage: "clock.arrow.circlepath")
+                    .tag(Library.Section.activity)
             }
 
             Section("Filter", isExpanded: $expandsFilter) {

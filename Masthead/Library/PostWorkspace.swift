@@ -29,6 +29,7 @@ struct PostWorkspace<Editor: View>: View {
     @State private var rendered: RenderedPreview?
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
+    @AppStorage("previewHomeCard") private var homeCard = false
 
     /// Side by side needs room for two readable columns; below this the panes switch with a picker.
     static var sideBySideMinWidth: CGFloat { 760 }
@@ -96,7 +97,7 @@ struct PostWorkspace<Editor: View>: View {
     }
 
     private var previewInput: PreviewInput {
-        PreviewInput(text: text, filename: filename, styles: styles, isDark: colorScheme == .dark)
+        PreviewInput(text: text, filename: filename, styles: styles, isDark: colorScheme == .dark, homeCard: homeCard)
     }
 
     private func render(_ input: PreviewInput) async {
@@ -132,6 +133,7 @@ struct PreviewToggles: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("showsPreviewBeside") private var showsPreviewBeside = true
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
+    @AppStorage("previewHomeCard") private var homeCard = false
 
     var body: some View {
         // A Menu, not a ControlGroup: a ControlGroup of toggles in a customizable Mac toolbar
@@ -145,10 +147,13 @@ struct PreviewToggles: View {
             Toggle(isOn: $phoneWidth) {
                 Label("Preview at Phone Width", systemImage: "iphone")
             }
+            Toggle(isOn: $homeCard) {
+                Label("Preview as Home-Page Card", systemImage: "rectangle.grid.1x2")
+            }
         } label: {
             Label("Preview Options", systemImage: "eye")
         }
-        .help("Preview options: beside the markdown (⌥⌘P), phone width")
+        .help("Preview options: beside the markdown (⌥⌘P), phone width, home-page card")
     }
 }
 
@@ -158,11 +163,15 @@ private struct PreviewInput: Equatable, Sendable {
     let filename: String
     let styles: SiteStyles
     let isDark: Bool
+    /// The post as the home page lists it, to check how its excerpt reads.
+    let homeCard: Bool
 
     /// The page's HTML, or nil when the text has no front matter.
     func document() -> String? {
         guard let post = try? Post(parsing: text) else { return nil }
-        return PostPage(post: post, filename: filename).document(styles: styles, appearance: isDark ? .dark : .light)
+        let page = PostPage(post: post, filename: filename)
+        return homeCard ? page.homeCardDocument(styles: styles, appearance: isDark ? .dark : .light)
+                        : page.document(styles: styles, appearance: isDark ? .dark : .light)
     }
 }
 

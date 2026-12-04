@@ -118,9 +118,12 @@ public struct PullRequest: Hashable, Sendable {
     public let mergeCommitSHA: String?
     /// GitHub will merge it once the required checks pass.
     public let autoMergeEnabled: Bool
+    /// When it was merged, for Activity's recent merges.
+    public let mergedAt: Date?
 
     public init(number: Int, nodeID: String, htmlURL: URL, title: String, state: State = .open, isDraft: Bool,
-                headRef: String, headSHA: String, baseRef: String, mergeCommitSHA: String? = nil, autoMergeEnabled: Bool = false) {
+                headRef: String, headSHA: String, baseRef: String, mergeCommitSHA: String? = nil, autoMergeEnabled: Bool = false,
+                mergedAt: Date? = nil) {
         self.number = number
         self.nodeID = nodeID
         self.htmlURL = htmlURL
@@ -132,6 +135,7 @@ public struct PullRequest: Hashable, Sendable {
         self.baseRef = baseRef
         self.mergeCommitSHA = mergeCommitSHA
         self.autoMergeEnabled = autoMergeEnabled
+        self.mergedAt = mergedAt
     }
 }
 
@@ -200,9 +204,13 @@ public struct WorkflowRun: Hashable, Sendable, Identifiable {
     public let htmlURL: URL
     public let startedAt: Date?
     public let updatedAt: Date?
+    /// The commit's headline, as GitHub's run list shows it.
+    public let title: String?
 
-    public init(id: Int, headSHA: String, outcome: RunOutcome, htmlURL: URL, startedAt: Date? = nil, updatedAt: Date? = nil) {
+    public init(id: Int, headSHA: String, outcome: RunOutcome, htmlURL: URL, startedAt: Date? = nil, updatedAt: Date? = nil,
+                title: String? = nil) {
         self.id = id
+        self.title = title
         self.headSHA = headSHA
         self.outcome = outcome
         self.htmlURL = htmlURL

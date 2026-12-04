@@ -10,6 +10,11 @@ struct MastheadApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     #endif
 
+    init() {
+        // Editor, preview and image preferences follow the iCloud account across devices.
+        PreferenceSync.shared.start()
+    }
+
     var body: some Scene {
         #if os(macOS)
         // One main window, so ⌘N makes a post rather than a second window over the same drafts.

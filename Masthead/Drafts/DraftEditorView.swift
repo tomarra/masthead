@@ -153,7 +153,8 @@ struct DraftEditorView: View {
             guard draft.remote?.pullRequest != nil else { return }
             while !Task.isCancelled {
                 if !showsPublish { await drafts.refreshStatus(id) }
-                try? await Task.sleep(for: .seconds(30))
+                // ETags make an unchanged poll free, so this can follow the spec's 15 s while on screen.
+                try? await Task.sleep(for: .seconds(15))
             }
         }
         .deleteDraftConfirmation(drafts: drafts, pending: $pendingDelete)

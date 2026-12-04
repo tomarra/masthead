@@ -94,6 +94,7 @@ struct PostListView: View {
         case .dictionary: "Dictionary"
         case .linkHealth: "Link health"
         case .maintenance: "Manage Site"
+        case .activity: "Activity"
         }
     }
 

@@ -19,6 +19,8 @@ final class Library {
         case dictionary
         case linkHealth
         case maintenance
+        /// Site › Activity: open PRs, recent merges, deploys.
+        case activity
     }
 
     private(set) var index: PostIndex
@@ -61,7 +63,7 @@ final class Library {
     var filter: PostFilter {
         var filter = PostFilter(search: search)
         switch section {
-        case .drafts, .published, .dictionary, .linkHealth, .maintenance: break
+        case .drafts, .published, .dictionary, .linkHealth, .maintenance, .activity: break
         case .kind(let kind): filter.kind = kind
         case .tag(let tag): filter.tag = tag
         case .year(let year): filter.year = year
@@ -115,6 +117,7 @@ extension Library.Section {
         case .dictionary: "dictionary"
         case .linkHealth: "linkHealth"
         case .maintenance: "maintenance"
+        case .activity: "activity"
         case .kind(let kind): "kind:\(kind.rawValue)"
         case .tag(let tag): "tag:\(tag)"
         case .year(let year): "year:\(year)"
@@ -128,6 +131,7 @@ extension Library.Section {
         case "dictionary": self = .dictionary
         case "linkHealth": self = .linkHealth
         case "maintenance": self = .maintenance
+        case "activity": self = .activity
         default:
             let parts = storageKey.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return nil }

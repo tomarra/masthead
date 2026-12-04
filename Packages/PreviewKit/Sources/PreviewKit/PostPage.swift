@@ -86,6 +86,65 @@ public struct PostPage: Sendable {
         return wrap(body, styles: styles, appearance: appearance)
     }
 
+    /// The post as the home page lists it: a Swift copy of `_includes/article-content.html` inside
+    /// `index.html`'s container. A post shows its `description`, a link post its text, a note in full.
+    public func homeCardDocument(styles: SiteStyles, appearance: Appearance = .light) -> String {
+        let content = contentHTML
+        let title = escape(post.title ?? "")
+        var inner = ""
+        switch post.layout {
+        case .post:
+            inner += "<h2 class=\"article__title\"><a>\(title) <i class=\"fa-solid fa-arrow-right\"></i></a></h2>\n"
+        case .linkPost:
+            let href = post.linkURL.map { " href=\"\(escapeAttribute($0))\"" } ?? ""
+            inner += "<h2 class=\"article__title\"><a\(href)>🔗 \(title) <i class=\"fa-solid fa-arrow-right\"></i></a></h2>\n"
+        case .micro:
+            inner += "<div class=\"article__excerpt\">\(content)</div>\n"
+        default:
+            break
+        }
+        inner += "<div class=\"article__meta\">"
+        if post.layout == .micro {
+            inner += "<a><time class=\"article__date\">\(longDate)</time></a>"
+        } else {
+            inner += "<time class=\"article__date\">\(longDate)</time>"
+        }
+        if post.layout == .post {
+            inner += " – <span class=\"article__minutes\">\(ReadingStats(markdown: content).minutes) min read</span>"
+        }
+        inner += "</div>\n"
+        switch post.layout {
+        // Jekyll prints the description as is, so HTML in it renders, as it does on the site.
+        case .post: inner += "<div class=\"article__excerpt\">\(post.description ?? "")</div>\n"
+        case .linkPost: inner += "<div class=\"article__excerpt\">\(content)</div>\n"
+        default: break
+        }
+        if post.layout == .linkPost {
+            let href = post.linkURL.map { " href=\"\(escapeAttribute($0))\"" } ?? ""
+            inner += "<div class=\"article__meta\"><a\(href)>Original Link</a> | <a>Permalink</a></div>\n"
+        }
+        inner += "<div class=\"article__bottom\">"
+        if !post.tags.isEmpty {
+            let tags = post.tags.map { "<a href=\"/tags/index.html#\(escapeAttribute($0))\" class=\"article__tag\">\(escape($0))</a>" }
+            inner += "<div class=\"article-tags__box\">\(tags.joined(separator: " "))</div>"
+        }
+        inner += "</div>\n"
+        let body = """
+        <div class="container">
+          <div class="row">
+            <div class="article col col-8 push-2 col-d-12 push-d-0">
+              <div class="article__inner">
+                <div class="article__content">
+        \(inner)        </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        """
+        return wrap(body, styles: styles, appearance: appearance)
+    }
+
     /// The page around a layout's body: fonts, the site's CSS, the preview's additions.
     private func wrap(_ body: String, styles: SiteStyles, appearance: Appearance) -> String {
         let dark = appearance == .dark ? " dark class=\"dark-mode\"" : ""
