@@ -93,6 +93,7 @@ struct PostListView: View {
         case .year(let year): String(year)
         case .dictionary: "Dictionary"
         case .linkHealth: "Link health"
+        case .maintenance: "Manage Site"
         }
     }
 

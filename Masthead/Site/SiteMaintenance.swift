@@ -22,12 +22,14 @@ final class SiteMaintenance {
     private(set) var revision = 0
 
     let chores: SiteChores?
+    let source: (any PostSource)?
 
     /// Site › Dictionary's word list.
     @ObservationIgnored private(set) lazy var dictionary = SiteDictionary(maintenance: self)
 
     /// `remote` nil: nothing to edit (no sign-in).
     init(remote: (any DraftRemote)?, now: @escaping @Sendable () -> Date = { .now }) {
+        source = remote as? any PostSource
         chores = remote.map { SiteChores(remote: $0, now: now) }
     }
 

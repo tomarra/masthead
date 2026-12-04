@@ -18,6 +18,7 @@ final class Library {
         /// Site › Dictionary: the cspell word list.
         case dictionary
         case linkHealth
+        case maintenance
     }
 
     private(set) var index: PostIndex
@@ -60,7 +61,7 @@ final class Library {
     var filter: PostFilter {
         var filter = PostFilter(search: search)
         switch section {
-        case .drafts, .published, .dictionary, .linkHealth: break
+        case .drafts, .published, .dictionary, .linkHealth, .maintenance: break
         case .kind(let kind): filter.kind = kind
         case .tag(let tag): filter.tag = tag
         case .year(let year): filter.year = year
@@ -113,6 +114,7 @@ extension Library.Section {
         case .published: "published"
         case .dictionary: "dictionary"
         case .linkHealth: "linkHealth"
+        case .maintenance: "maintenance"
         case .kind(let kind): "kind:\(kind.rawValue)"
         case .tag(let tag): "tag:\(tag)"
         case .year(let year): "year:\(year)"
@@ -125,6 +127,7 @@ extension Library.Section {
         case "published": self = .published
         case "dictionary": self = .dictionary
         case "linkHealth": self = .linkHealth
+        case "maintenance": self = .maintenance
         default:
             let parts = storageKey.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return nil }

@@ -43,7 +43,11 @@ private struct SplitView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } content: {
             Group {
-                if library.section == .drafts {
+                if library.section == .maintenance {
+                    List {
+                        NavigationLink("Tags, Pages and Settings") { SiteTextMaintenanceView(maintenance: site) }
+                    }
+                } else if library.section == .drafts {
                     DraftListView(drafts: drafts)
                 } else if library.section == .dictionary {
                     DictionaryView(dictionary: site.dictionary)
@@ -56,7 +60,9 @@ private struct SplitView: View {
             .navigationSplitViewColumnWidth(min: library.section == .linkHealth ? 560 : 280,
                                             ideal: library.section == .linkHealth ? 820 : 340)
         } detail: {
-            if library.section == .dictionary {
+            if library.section == .maintenance {
+                SiteTextMaintenanceView(maintenance: site)
+            } else if library.section == .dictionary {
                 NavigationStack {
                     ChorePullRequestView(maintenance: site, addWord: { await site.dictionary.add($0) })
                 }
@@ -206,6 +212,7 @@ struct SidebarView: View {
             }
 
             Section("Site") {
+                Label("Manage Site", systemImage: "gearshape.2").tag(Library.Section.maintenance)
                 Label("Link health", systemImage: "link.badge.plus")
                     .badge(linkHealth.count)
                     .accessibilityValue(linkHealth.count == 0 ? "No broken links" : "\(linkHealth.count) broken links")
