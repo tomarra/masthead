@@ -28,6 +28,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// How long quitting waits for unsynced drafts to commit before it goes ahead anyway. They're
+    /// saved on disk first either way, and sync on the next launch.
+    static let quitSyncTimeout: Duration = .seconds(5)
+    private var isQuitting = false
+
+    /// Saves every draft now (edits wait half a second before saving), then gives unsynced ones a
+    /// few seconds to commit.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let drafts = model?.workspace?.drafts else { return .terminateNow }
+        drafts.flushSaves()
+        guard drafts.hasUnsyncedEdits else { return .terminateNow }
+        guard !isQuitting else { return .terminateLater }
+        isQuitting = true
+        Task { await drafts.syncAllDirty(); finishQuitting(sender) }
+        Task { try? await Task.sleep(for: Self.quitSyncTimeout); finishQuitting(sender) }
+        return .terminateLater
+    }
+
+    private func finishQuitting(_ sender: NSApplication) {
+        guard isQuitting else { return }
+        isQuitting = false
+        model?.workspace?.drafts.flushSaves()
+        sender.reply(toApplicationShouldTerminate: true)
+    }
+
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard model?.workspace != nil else { return nil }
         let menu = NSMenu()

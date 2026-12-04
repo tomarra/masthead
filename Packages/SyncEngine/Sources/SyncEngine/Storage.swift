@@ -61,9 +61,17 @@ public struct PostIndexStore: Sendable {
 /// hasn't synced yet exists only here, so it lives in Application Support, not Caches.
 public struct DraftStore: Sendable {
     public let directory: URL
+    /// The least time between two history revisions of a draft while it's being typed. Saves come
+    /// every half second, so without this the 50 kept revisions covered under a minute of typing.
+    public let revisionInterval: TimeInterval
+    /// How many revisions each draft keeps.
+    public static let revisionLimit = 50
+    private let now: @Sendable () -> Date
 
-    public init(directory: URL) {
+    public init(directory: URL, revisionInterval: TimeInterval = 5 * 60, now: @escaping @Sendable () -> Date = { .now }) {
         self.directory = directory
+        self.revisionInterval = revisionInterval
+        self.now = now
     }
 
     public static func standard() -> DraftStore {
@@ -110,7 +118,11 @@ public struct DraftStore: Sendable {
         directory.appending(path: "History/\(id.uuidString)", directoryHint: .isDirectory)
     }
 
-    public func save(_ draft: Draft) throws {
+    /// Saves the draft, first keeping the saved copy in its history when the text or images changed
+    /// and the newest revision is at least `revisionInterval` old. `keepingRevision` keeps it
+    /// regardless, for text replaced from outside the editor (GitHub's version, a restore, Publish's
+    /// date stamp) so the words it replaces can always be got back.
+    public func save(_ draft: Draft, keepingRevision: Bool = false) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -122,19 +134,29 @@ public struct DraftStore: Sendable {
             if old.text != draft.text || old.images != draft.images {
                 let folder = historyDirectory(draft.id)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let name = "\(Date().timeIntervalSince1970)-\(UUID().uuidString).json"
-                try previous.write(to: folder.appending(path: name), options: .atomic)
                 let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                    .sorted { $0.lastPathComponent > $1.lastPathComponent }
-                for file in files.dropFirst(50) { try FileManager.default.removeItem(at: file) }
+                    .filter { $0.pathExtension == "json" }
+                let newest = files.compactMap { Self.revisionDate($0) }.max()
+                if keepingRevision || newest.map({ now().timeIntervalSince($0) >= revisionInterval }) ?? true {
+                    let name = String(format: "%.3f", now().timeIntervalSince1970) + "-\(UUID().uuidString).json"
+                    try previous.write(to: folder.appending(path: name), options: .atomic)
+                    let kept = (files + [folder.appending(path: name)]).sorted { $0.lastPathComponent > $1.lastPathComponent }
+                    for file in kept.dropFirst(Self.revisionLimit) { try FileManager.default.removeItem(at: file) }
+                }
             }
         }
         try encoder.encode(draft).write(to: current, options: .atomic)
     }
 
-    /// Deletes the draft and its images.
+    /// When a revision was kept, from its filename: `<seconds since 1970>-<uuid>.json`.
+    static func revisionDate(_ file: URL) -> Date? {
+        file.lastPathComponent.split(separator: "-", maxSplits: 1).first
+            .flatMap { TimeInterval($0) }.map(Date.init(timeIntervalSince1970:))
+    }
+
+    /// Deletes the draft, its images and its history.
     public func delete(_ id: Draft.ID) throws {
-        for url in [url(for: id), imageDirectory(for: id)] where FileManager.default.fileExists(atPath: url.path()) {
+        for url in [url(for: id), imageDirectory(for: id), historyDirectory(id)] where FileManager.default.fileExists(atPath: url.path()) {
             try FileManager.default.removeItem(at: url)
         }
     }

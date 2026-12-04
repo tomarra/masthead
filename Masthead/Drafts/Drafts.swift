@@ -189,10 +189,11 @@ final class Drafts {
         scheduleIdleSync(id)
     }
 
-    private func replace(_ draft: Draft) {
+    /// `keepingRevision`: the text came from outside the editor, so keep what it replaces in history.
+    private func replace(_ draft: Draft, keepingRevision: Bool = false) {
         guard let index = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
         drafts[index] = draft
-        persist(draft)
+        persist(draft, keepingRevision: keepingRevision)
     }
 
     // MARK: Saving
@@ -209,9 +210,9 @@ final class Drafts {
 
     /// Writes any pending edits to disk now.
     @discardableResult
-    private func persist(_ draft: Draft) -> Bool {
+    private func persist(_ draft: Draft, keepingRevision: Bool = false) -> Bool {
         do {
-            try store.save(draft)
+            try store.save(draft, keepingRevision: keepingRevision)
             unsaved.remove(draft.id)
             saveProblems[draft.id] = nil
             return true
@@ -245,6 +246,7 @@ final class Drafts {
 
     func restoreText(_ text: String, for id: Draft.ID) {
         setText(text, for: id)
+        if let draft = draft(id) { persist(draft, keepingRevision: true) }
         flushSaves()
     }
 
@@ -312,12 +314,20 @@ final class Drafts {
         guard canSync else { return }
         #if os(iOS)
         // Ask for time to finish the commits after the app leaves the screen.
-        let task = UIApplication.shared.beginBackgroundTask(withName: "Sync drafts")
-        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        // iOS ends the app if its time runs out with the task still open, so end it then too. The
+        // commits already started finish or fail on their own; the rest sync on the next launch.
+        let task = BackgroundTask()
+        task.id = UIApplication.shared.beginBackgroundTask(withName: "Sync drafts") { task.end() }
+        defer { task.end() }
         #endif
         for draft in drafts where needsSync(draft) {
             await sync(draft.id)
         }
+    }
+
+    /// Edits not yet committed to GitHub, such as when the Mac app quits.
+    var hasUnsyncedEdits: Bool {
+        canSync && drafts.contains { needsSync($0) && $0.isDirty }
     }
 
     private func needsSync(_ draft: Draft) -> Bool {
@@ -343,7 +353,7 @@ final class Drafts {
             }
             for updated in result.updated {
                 guard let current = draft(updated.id), current.text == before.first(where: { $0.id == updated.id })?.text else { continue }
-                replace(updated)
+                replace(updated, keepingRevision: updated.text != current.text)
             }
             for adopted in result.adopted where !drafts.contains(where: { $0.remote?.branch == adopted.remote?.branch }) {
                 drafts.append(adopted)
@@ -370,7 +380,7 @@ final class Drafts {
     func useTheirs(_ id: Draft.ID) {
         guard let draft = draft(id) else { return }
         guard persist(draft) else { return }
-        replace(DraftSyncer.useTheirs(draft, now: now()))
+        replace(DraftSyncer.useTheirs(draft, now: now()), keepingRevision: true)
     }
 
     /// Adds a draft made elsewhere (an imported capture) at the top of the list. It's already saved.
@@ -486,7 +496,7 @@ final class Drafts {
             var merged = current.merging(syncResult: result)
             // Publish may stamp the date: take its text when nothing was typed meanwhile.
             if current.text == snapshot.text { merged.text = result.text }
-            replace(merged)
+            replace(merged, keepingRevision: merged.text != current.text)
         }
         publishProblems[id] = result.syncError
         await refreshStatus(id)
@@ -543,6 +553,20 @@ extension Draft {
     /// Its PR merged: nothing more to sync.
     var isMerged: Bool { publishing?.mergeCommitSHA != nil }
 }
+
+#if os(iOS)
+/// A background task's id, ended once: by its expiration handler or when the work is done.
+@MainActor
+private final class BackgroundTask {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+#endif
 
 /// The post-deploy check: the permalink answers 200. GitHub Pages can lag the deploy by a few seconds.
 struct URLSessionLiveCheck: LiveCheck {
