@@ -34,6 +34,8 @@ private struct SplitView: View {
     @SceneStorage("post") private var savedPost = ""
     @SceneStorage("draft") private var savedDraft = ""
     @State private var columns = NavigationSplitViewVisibility.all
+    /// Manage Site's screen, picked in the content column.
+    @State private var sitePage: ManageSitePage?
     /// Focus mode hides the sidebar and list; this is what to bring back after.
     @State private var focus = FocusMode()
     @State private var columnsBeforeFocus: NavigationSplitViewVisibility?
@@ -45,10 +47,7 @@ private struct SplitView: View {
         } content: {
             Group {
                 if library.section == .maintenance {
-                    List {
-                        NavigationLink("Tags, Pages and Settings") { SiteTextMaintenanceView(maintenance: site) }
-                        NavigationLink("Images and Assets") { SiteAssetsView(maintenance: site, drafts: drafts) }
-                    }
+                    ManageSiteList(selection: $sitePage)
                 } else if library.section == .drafts {
                     DraftListView(drafts: drafts)
                 } else if library.section == .dictionary {
@@ -65,7 +64,20 @@ private struct SplitView: View {
                                             ideal: library.section == .linkHealth ? 820 : 340)
         } detail: {
             if library.section == .maintenance {
-                SiteTextMaintenanceView(maintenance: site)
+                // Picked in the content column, like a post: one stack, no links pushing a second copy.
+                if let sitePage {
+                    NavigationStack {
+                        if sitePage == .assets {
+                            SiteAssetsView(maintenance: site, drafts: drafts)
+                        } else {
+                            SiteTextMaintenanceView(maintenance: site, mode: sitePage.rawValue)
+                        }
+                    }
+                    .id(sitePage)
+                } else {
+                    ContentUnavailableView("Nothing Selected", systemImage: "gearshape.2",
+                                           description: Text("Pick tags, pages, settings or images to manage."))
+                }
             } else if library.section == .dictionary {
                 NavigationStack {
                     ChorePullRequestView(maintenance: site, addWord: { await site.dictionary.add($0) })

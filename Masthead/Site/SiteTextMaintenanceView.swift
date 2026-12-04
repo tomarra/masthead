@@ -3,9 +3,12 @@ import SwiftUI
 import SiteKit
 import SyncEngine
 
+/// Site › Manage Site › Tags, Pages or Settings: one screen per mode, picked in the content column.
+/// `MainView` puts it in the detail column's `NavigationStack`; it adds none of its own.
 struct SiteTextMaintenanceView: View {
     let maintenance: SiteMaintenance
-    @State private var mode = "Tags"
+    /// "Tags", "Pages" or "Settings".
+    let mode: String
     @State private var files: [String: String] = [:]
     @State private var selected = ""
     @State private var replacement = ""
@@ -19,31 +22,30 @@ struct SiteTextMaintenanceView: View {
     @State private var problem: String?
     @State private var loadedMode = ""
 
-    private let modes = ["Tags", "Pages", "Settings"]
     var body: some View {
-        NavigationStack {
-            VStack {
-                Picker("Manage", selection: $mode) { ForEach(modes, id: \.self) { Text($0) } }.pickerStyle(.segmented)
-                    .disabled(working)
-                if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
-                if working { ProgressView() }
-                if loadedMode == mode {
-                    if mode == "Tags" { tagsForm }
-                    else if mode == "Pages" { pagesForm }
-                    else { settingsForm }
-                }
-                HStack {
-                    Button("Reload") { Task { await load() } }
-                    Button("Review Changes…") { prepare() }.disabled(working || loadedMode != mode)
-                }
-                NavigationLink("Maintenance Pull Request") {
-                    ChorePullRequestView(maintenance: maintenance, addWord: { await maintenance.dictionary.add($0) })
-                }
-            }.padding()
-            .navigationTitle("Manage Site")
-            .task(id: mode) { await load() }
-            .sheet(isPresented: $reviewing) { review }
+        VStack {
+            if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
+            if loadedMode == mode {
+                if mode == "Tags" { tagsForm }
+                else if mode == "Pages" { pagesForm }
+                else { settingsForm }
+            }
+            HStack {
+                Button("Reload") { Task { await load() } }.disabled(working)
+                Button("Review Changes…") { prepare() }.disabled(working || loadedMode != mode)
+            }
+            NavigationLink("Maintenance Pull Request") {
+                ChorePullRequestView(maintenance: maintenance, addWord: { await maintenance.dictionary.add($0) })
+            }
         }
+        .padding()
+        // Fill the column so loading, an error or the form appearing never changes the split view's
+        // layout: NSToolbar throws when its items are re-laid out inside a layout pass.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay { if working { ProgressView() } }
+        .navigationTitle(mode)
+        .task(id: mode) { await load() }
+        .sheet(isPresented: $reviewing) { review }
     }
 
     private var tagsForm: some View {

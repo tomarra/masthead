@@ -26,52 +26,54 @@ struct SiteAssetsView: View {
     @State private var previewProblem: String?
 
     var body: some View {
-        NavigationStack {
-            VStack {
-                if let problem { Text(problem).foregroundStyle(.red).padding() }
-                if busy { ProgressView() }
-                TextField("Search images", text: $search).textFieldStyle(.roundedBorder)
-                Toggle("Only images with no literal reference found", isOn: $onlyUnused)
-                Text("The scan includes posts, pages, configuration and templates. Dynamic references may be missed. Check candidates before deleting.").font(.caption)
-                List(selection: $selected) {
-                    ForEach(visible, id: \.path) { asset in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(asset.name)
-                                Text(inventory?.referenced.contains(asset.path) == true ? "Referenced" : "Possibly unused").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Preview / Reuse") { reusePath = asset.path; alt = "" }
-                        }.tag(asset.path)
-                    }
+        VStack {
+            if let problem { Text(problem).foregroundStyle(.red).padding() }
+            TextField("Search images", text: $search).textFieldStyle(.roundedBorder)
+            Toggle("Only images with no literal reference found", isOn: $onlyUnused)
+            Text("The scan includes posts, pages, configuration and templates. Dynamic references may be missed. Check candidates before deleting.").font(.caption)
+            List(selection: $selected) {
+                ForEach(visible, id: \.path) { asset in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(asset.name)
+                            Text(inventory?.referenced.contains(asset.path) == true ? "Referenced" : "Possibly unused").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Preview / Reuse") { reusePath = asset.path; alt = "" }
+                    }.tag(asset.path)
                 }
-                HStack {
-                    Button("Refresh Library") { Task { await load() } }.disabled(busy)
-                    Button("Review Deletion…", role: .destructive) {
-                        pending = []; deleting = selected.sorted(); reviewing = true
-                    }.disabled(selected.isEmpty || inventory == nil || busy)
-                }
-                Divider()
-                Picker("Replace asset", selection: $target) {
-                    Text("Headshot").tag("images/headshot.webp")
-                    Text("Resume PDF").tag("assets/Tom_Arra_Resume.pdf")
-                }
-                Button("Choose Replacement…") { importing = true }.disabled(inventory == nil || busy)
-                NavigationLink("Maintenance Pull Request") {
-                    ChorePullRequestView(maintenance: maintenance, addWord: { await maintenance.dictionary.add($0) })
-                }
-            }.padding()
-            .navigationTitle("Images and Assets")
-            #if os(iOS)
-            .toolbar { EditButton() }
-            #endif
-            .task { await load() }
-            .fileImporter(isPresented: $importing, allowedContentTypes: target.hasSuffix(".pdf") ? [.pdf] : [.image]) { result in
-                Task { await importFile(result) }
             }
-            .sheet(isPresented: $reviewing) { review }
-            .sheet(isPresented: Binding(get: { !reusePath.isEmpty }, set: { if !$0 { reusePath = "" } })) { reuse }
+            HStack {
+                Button("Refresh Library") { Task { await load() } }.disabled(busy)
+                Button("Review Deletion…", role: .destructive) {
+                    pending = []; deleting = selected.sorted(); reviewing = true
+                }.disabled(selected.isEmpty || inventory == nil || busy)
+            }
+            Divider()
+            Picker("Replace asset", selection: $target) {
+                Text("Headshot").tag("images/headshot.webp")
+                Text("Resume PDF").tag("assets/Tom_Arra_Resume.pdf")
+            }
+            Button("Choose Replacement…") { importing = true }.disabled(inventory == nil || busy)
+            NavigationLink("Maintenance Pull Request") {
+                ChorePullRequestView(maintenance: maintenance, addWord: { await maintenance.dictionary.add($0) })
+            }
         }
+        .padding()
+        // Fill the column so loading or an error never changes the split view's layout: NSToolbar
+        // throws when its items are re-laid out inside a layout pass.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay { if busy { ProgressView() } }
+        .navigationTitle("Images and Assets")
+        #if os(iOS)
+        .toolbar { EditButton() }
+        #endif
+        .task { await load() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: target.hasSuffix(".pdf") ? [.pdf] : [.image]) { result in
+            Task { await importFile(result) }
+        }
+        .sheet(isPresented: $reviewing) { review }
+        .sheet(isPresented: Binding(get: { !reusePath.isEmpty }, set: { if !$0 { reusePath = "" } })) { reuse }
     }
 
     private var visible: [TreeEntry] {
