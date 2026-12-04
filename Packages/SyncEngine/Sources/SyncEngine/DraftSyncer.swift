@@ -50,9 +50,12 @@ public struct DraftSyncer: Sendable {
         /// A new image's filename is already used on the site; committing would replace that file.
         case imageExistsOnSite(String)
         case imageMissing(String)
+        /// A published post already has this file; committing would overwrite it.
+        case postExistsOnSite(String)
 
         public var errorDescription: String? {
             switch self {
+            case .postExistsOnSite(let path): "A published post already uses \(path). Change this draft's URL slug in the inspector so it doesn't replace that post."
             case .imageExistsOnSite(let name): "The site already has an image named \(name). Remove it from the draft and add it again to get a new name."
             case .imageMissing(let name): "The image \(name) is missing from this device. Remove it from the draft and add it again."
             }
@@ -121,6 +124,11 @@ public struct DraftSyncer: Sendable {
         case (nil, _): "Add \(path.filename)"
         case (_, true): "Update \(path.filename)"
         case (_, false): "Rename to \(path.filename)"
+        }
+        // A new post's file (or a rename, such as Publish's new date) must not replace a published one.
+        if !draft.isEdit, state.path != path.repoPath,
+           try await remote.blob(ref: base, path: path.repoPath) != nil {
+            throw SyncError.postExistsOnSite(path.repoPath)
         }
         let text = draft.text
         let synced = Set(draft.syncedImages)
@@ -277,6 +285,9 @@ public struct DraftSyncer: Sendable {
                     local.syncedText = nil
                     local.syncedAt = nil
                     local.conflict = nil
+                    // Those images were on the closed branch; the next one starts from main without them.
+                    local.syncedImages = []
+                    local.publishing = nil
                     result.updated.append(local)
                 case .closed:
                     result.removed[draft.id] = .closed

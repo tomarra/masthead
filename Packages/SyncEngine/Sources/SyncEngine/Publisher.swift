@@ -176,14 +176,17 @@ public struct Publisher: Sendable {
         }
         draft = await syncer.sync(draft)
         guard draft.syncError == nil, draft.conflict == nil, let pr = draft.remote?.pullRequest else { return draft }
-        draft.publishing = Draft.Publishing(requestedAt: now(), mergeWhenGreen: mergeWhenGreen)
         do {
             let current = try await remote.pullRequest(number: pr.number)
             if current.isDraft {
                 try await remote.markReadyForReview(pullRequestID: pr.nodeID)
             }
+            // Recorded only once the PR is out of draft: the Publish screen treats this record as
+            // "ready", and keeps offering Publish until it exists.
+            draft.publishing = Draft.Publishing(requestedAt: now(), mergeWhenGreen: false)
             if mergeWhenGreen {
                 try await enableAutoMerge(&draft, pullRequest: current)
+                draft.publishing?.mergeWhenGreen = true
             }
         } catch {
             draft.syncError = DraftSyncer.describe(error)

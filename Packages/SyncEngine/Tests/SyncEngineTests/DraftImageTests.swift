@@ -111,6 +111,23 @@ struct DraftImageTests {
         #expect(!updated.isDirty)
     }
 
+    @Test("A closed PR's unsynced draft commits its images again on the next branch")
+    func closedPullRequestRecommitsImages() async throws {
+        let github = InMemoryGitHub()
+        var draft = await syncer(github).sync(draft(body: PostImage.markdown(filename: "Bike.webp", alt: "Bike")))
+        #expect(draft.syncedImages == ["Bike.webp"])
+        draft.text += "Unsynced.\n"
+        github.setState(try #require(draft.remote?.pullRequest?.number), .closed)
+        try await github.deleteBranch(try #require(draft.remote?.branch))
+
+        let local = try #require(try await syncer(github).reconcile([draft]).updated.first)
+        #expect(local.remote == nil)
+        #expect(local.syncedImages.isEmpty)
+        let resynced = await syncer(github).sync(local)
+        #expect(resynced.syncError == nil)
+        #expect(github.files(on: try #require(resynced.remote?.branch))["images/posts/Bike.webp"] == "webp bytes")
+    }
+
     @Test("Drafts saved before images existed still load")
     func oldDraftDecodes() throws {
         let json = #"{"createdAt":0,"id":"6F0B1E7C-2C8B-4C69-9D5A-1E1F7D3C2B10","text":"---\nlayout: post\n---\n","updatedAt":0}"#
