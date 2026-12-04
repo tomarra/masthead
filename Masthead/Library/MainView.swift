@@ -213,6 +213,9 @@ struct SidebarView: View {
     @State private var showsAllTags = false
     #if os(iOS)
     @State private var showsSettings = false
+    /// On iPhone, going back to the sidebar clears the list's selection. Hold that as "nothing picked"
+    /// rather than falling back to a section, or the collapsed stack pushes that section straight back.
+    @State private var isDeselected = false
     #endif
     // Click a section's header (on the Mac, its chevron shows on hover) to fold it away; remembered.
     @AppStorage("sidebar.expandsFilter") private var expandsFilter = true
@@ -282,11 +285,20 @@ struct SidebarView: View {
         .sheet(isPresented: $showsSettings) {
             SettingsView()
         }
+        // A section picked elsewhere (a link, a draft opened from a post) shows it again.
+        .onChange(of: library.section) { _, _ in isDeselected = false }
         #endif
     }
 
     private var sectionBinding: Binding<Library.Section?> {
+        #if os(iOS)
+        Binding(get: { isDeselected ? nil : library.section }, set: { section in
+            isDeselected = section == nil
+            if let section { library.section = section }
+        })
+        #else
         Binding(get: { library.section }, set: { library.section = $0 ?? .published })
+        #endif
     }
 }
 
