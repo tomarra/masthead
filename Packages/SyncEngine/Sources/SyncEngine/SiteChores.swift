@@ -143,7 +143,7 @@ public struct SiteChores: Sendable {
     }
 
     /// `chore/site-2026-12-03`, then `-2` … when a branch of that name is left over.
-    private func createBranch(from head: String) async throws -> String {
+    func createBranch(from head: String) async throws -> String {
         let name = "\(Self.branchPrefix)site-\(PostDate.today(now: now()))"
         for attempt in 1...DraftSyncer.branchAttempts {
             let branch = attempt == 1 ? name : "\(name)-\(attempt)"

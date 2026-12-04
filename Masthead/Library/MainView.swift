@@ -46,6 +46,7 @@ private struct SplitView: View {
                 if library.section == .maintenance {
                     List {
                         NavigationLink("Tags, Pages and Settings") { SiteTextMaintenanceView(maintenance: site) }
+                        NavigationLink("Images and Assets") { SiteAssetsView(maintenance: site, drafts: drafts) }
                     }
                 } else if library.section == .drafts {
                     DraftListView(drafts: drafts)
