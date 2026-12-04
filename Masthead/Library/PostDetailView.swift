@@ -16,7 +16,9 @@ struct PostDetailView: View {
 
     @State private var text: String?
     @State private var loadError: String?
-    @State private var inspector = InspectorVisibility()
+    // Not @State: SwiftUI only installs a DynamicProperty's own @AppStorage and @State when it's a
+    // direct property of the view, so wrapped in @State the toggle wrote the setting but never redrew.
+    private var inspector = InspectorVisibility()
     @AppStorage(Preferences.editorFontSizeKey) private var fontSize = Preferences.defaultEditorFontSize
 
     var body: some View {

@@ -128,20 +128,21 @@ struct PreviewToggles: View {
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
 
     var body: some View {
-        ControlGroup {
+        // A Menu, not a ControlGroup: a ControlGroup of toggles in a customizable Mac toolbar
+        // draws as an empty button.
+        Menu {
             if sizeClass != .compact {
                 Toggle(isOn: $showsPreviewBeside) {
-                    Label("Preview Beside", systemImage: "rectangle.split.2x1")
+                    Label("Preview Beside Markdown", systemImage: "rectangle.split.2x1")
                 }
-                .help("Show the preview beside the markdown when there's room (⌥⌘P)")
             }
             Toggle(isOn: $phoneWidth) {
-                Label("Phone Width", systemImage: "iphone")
+                Label("Preview at Phone Width", systemImage: "iphone")
             }
-            .help("Preview at iPhone width")
         } label: {
-            Label("Preview", systemImage: "eye")
+            Label("Preview Options", systemImage: "eye")
         }
+        .help("Preview options: beside the markdown (⌥⌘P), phone width")
     }
 }
 
