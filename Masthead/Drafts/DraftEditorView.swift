@@ -18,7 +18,9 @@ struct DraftEditorView: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @AppStorage(Preferences.editorFontSizeKey) private var fontSize = Preferences.defaultEditorFontSize
     @FocusState private var focusedField: DraftField?
-    @State private var inspector = InspectorVisibility()
+    // Not @State: SwiftUI only installs a DynamicProperty's own @AppStorage and @State when it's a
+    // direct property of the view, so wrapped in @State the toggle wrote the setting but never redrew.
+    private var inspector = InspectorVisibility()
     @State private var pendingDelete: Set<Draft.ID> = []
     @State private var images = ImageImport()
     @State private var showsCompare = false
@@ -190,9 +192,6 @@ struct DraftEditorView: View {
             ToolbarItem(id: "delete", showsByDefault: Self.showsSecondaryItems) {
                 Button("Delete Draft", systemImage: "trash", role: .destructive) { pendingDelete = [id] }
                     .help("Delete this draft and close its draft PR")
-            }
-            ToolbarItem(id: "preview") {
-                PreviewToggles()
             }
             ToolbarItem(id: "inspector") {
                 InspectorToggle(isPresented: inspector.binding(wide: sizeClass != .compact))

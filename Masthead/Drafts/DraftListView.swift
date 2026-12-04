@@ -57,14 +57,14 @@ struct DraftListView: View {
             ToolbarItem {
                 NewDraftMenu(drafts: drafts)
             }
-            if drafts.canSync {
-                ToolbarItem {
-                    Button("Refresh", systemImage: "arrow.clockwise") {
-                        Task { await drafts.refresh() }
-                    }
-                    .disabled(drafts.isRefreshing)
-                    .help("Check GitHub for drafts started on other devices (⌘R)")
+            // Always there, disabled when signed out: toolbar items that come and go can make NSToolbar
+            // throw mid-layout (see PostWorkspace's pane picker).
+            ToolbarItem {
+                Button("Refresh", systemImage: "arrow.clockwise") {
+                    Task { await drafts.refresh() }
                 }
+                .disabled(!drafts.canSync || drafts.isRefreshing)
+                .help("Check GitHub for drafts started on other devices (⌘R)")
             }
         }
         .focusedSceneValue(\.refreshAction, !drafts.canSync || drafts.isRefreshing ? nil : MenuAction { Task { await drafts.refresh() } })

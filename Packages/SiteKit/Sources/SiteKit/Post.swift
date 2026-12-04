@@ -26,6 +26,21 @@ public enum PostLayout: Hashable, Sendable {
     }
 }
 
+extension PostLayout {
+    /// Front-matter keys only some types use.
+    static let typeSpecificKeys = ["title", "description", "link_url", "image"]
+
+    /// The type-specific keys this type uses, or nil for a layout the app doesn't know.
+    var frontMatterKeys: Set<String>? {
+        switch self {
+        case .post: ["title", "description", "image"]
+        case .linkPost: ["title", "link_url"]
+        case .micro: []
+        case .other: nil
+        }
+    }
+}
+
 public enum PostParseError: Error, Equatable {
     /// The file doesn't start with a `---` line.
     case missingFrontMatter
@@ -96,6 +111,26 @@ public struct Post: Equatable, Sendable {
     public var layout: PostLayout? {
         get { frontMatter.string("layout").map(PostLayout.init(rawValue:)) }
         set { frontMatter.setString(newValue?.rawValue, for: "layout") }
+    }
+
+    /// Changes the type and the front matter with it: keys the new type doesn't use (a note's title,
+    /// a link post's description or cover image, a post's `link_url`) come out, and `restoring` puts back
+    /// any the new type does use that aren't already there. Returns what came out, so switching back
+    /// can restore it. A custom layout keeps every key.
+    @discardableResult
+    public mutating func changeLayout(to newLayout: PostLayout, restoring: [String: String] = [:]) -> [String: String] {
+        layout = newLayout
+        guard let kept = newLayout.frontMatterKeys else { return [:] }
+        var removed: [String: String] = [:]
+        for key in PostLayout.typeSpecificKeys where !kept.contains(key) {
+            guard let value = frontMatter.string(key) else { continue }
+            removed[key] = value
+            frontMatter.remove(key)
+        }
+        for key in PostLayout.typeSpecificKeys where kept.contains(key) && frontMatter.string(key) == nil {
+            if let value = restoring[key] { frontMatter.setString(value, for: key) }
+        }
+        return removed
     }
 
     public var title: String? {

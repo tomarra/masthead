@@ -182,4 +182,30 @@ struct PostEditingTests {
         #expect(throws: PostParseError.missingFrontMatter) { try Post(parsing: "# Just markdown\n") }
         #expect(throws: PostParseError.unterminatedFrontMatter) { try Post(parsing: "---\ntitle: x\n") }
     }
+
+    @Test("Switching to a link post drops the description and cover, and adds back a stashed link")
+    func postToLink() throws {
+        var post = try Post(parsing: Self.happyValley)
+        post.description = "A good day overall."
+        let removed = post.changeLayout(to: .linkPost, restoring: ["link_url": "https://example.com"])
+        #expect(removed == ["description": "A good day overall.", "image": "2026_Happy_Valley_Village.webp"])
+        #expect(post.frontMatter.keys == ["layout", "title", "link_url", "date", "tags"])
+        #expect(post.serialized().hasPrefix("---\nlayout: link_post\ntitle: 2026 Happy Valley 70.3 Race Recap\nlink_url: https://example.com\ndate:"))
+    }
+
+    @Test("Switching to a note and back restores the title and cover in the site's order")
+    func roundTripThroughNote() throws {
+        var post = try Post(parsing: Self.happyValley)
+        let removed = post.changeLayout(to: .micro)
+        #expect(post.frontMatter.keys == ["layout", "date", "tags"])
+        post.changeLayout(to: .post, restoring: removed)
+        #expect(post.serialized() == Self.happyValley)
+    }
+
+    @Test("A layout the app doesn't know keeps every key")
+    func customLayoutKeepsKeys() throws {
+        var post = try Post(parsing: Self.happyValley)
+        #expect(post.changeLayout(to: .other("photo")).isEmpty)
+        #expect(post.frontMatter.keys == ["layout", "title", "date", "image", "tags"])
+    }
 }

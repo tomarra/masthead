@@ -10,7 +10,7 @@ enum WorkspacePane: String, CaseIterable, Identifiable {
 }
 
 /// Markdown beside the preview when there's room, or one at a time with a picker. Shared by published
-/// posts and drafts; their toolbars add `PreviewToggles`.
+/// posts and drafts. A published post's toolbar adds `PreviewToggles`; drafts use View › Preview Beside Markdown.
 struct PostWorkspace<Editor: View>: View {
     let styles: SiteStyles
     /// The file's text, for the preview.
@@ -67,9 +67,15 @@ struct PostWorkspace<Editor: View>: View {
         .focusedSceneValue(\.workspacePane, showsSideBySide ? nil : $pane)
         #if os(macOS)
         // On the Mac the switch sits in the toolbar, like Xcode's editor modes, not above the text.
+        // The item is always there and only its picker hides: `width` changes during layout (it starts
+        // at 0, and the inspector or a resize crosses the threshold), and adding or removing a toolbar
+        // item from inside a layout pass makes NSToolbar throw (_NSAppKitCrashPoint).
         .toolbar {
-            if !showsSideBySide {
-                ToolbarItem(placement: .principal) { panePicker }
+            ToolbarItem(placement: .principal) {
+                panePicker
+                    .opacity(showsSideBySide ? 0 : 1)
+                    .disabled(showsSideBySide)
+                    .accessibilityHidden(showsSideBySide)
             }
         }
         #endif
@@ -128,20 +134,21 @@ struct PreviewToggles: View {
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
 
     var body: some View {
-        ControlGroup {
+        // A Menu, not a ControlGroup: a ControlGroup of toggles in a customizable Mac toolbar
+        // draws as an empty button.
+        Menu {
             if sizeClass != .compact {
                 Toggle(isOn: $showsPreviewBeside) {
-                    Label("Preview Beside", systemImage: "rectangle.split.2x1")
+                    Label("Preview Beside Markdown", systemImage: "rectangle.split.2x1")
                 }
-                .help("Show the preview beside the markdown when there's room (⌥⌘P)")
             }
             Toggle(isOn: $phoneWidth) {
-                Label("Phone Width", systemImage: "iphone")
+                Label("Preview at Phone Width", systemImage: "iphone")
             }
-            .help("Preview at iPhone width")
         } label: {
-            Label("Preview", systemImage: "eye")
+            Label("Preview Options", systemImage: "eye")
         }
+        .help("Preview options: beside the markdown (⌥⌘P), phone width")
     }
 }
 
