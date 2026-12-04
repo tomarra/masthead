@@ -280,6 +280,8 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         merged.syncError = result.syncError
         merged.syncedImages = result.syncedImages
         merged.publishing = result.publishing
+        // A first sync of an edit moves its base to main's current text.
+        merged.editing = result.editing
         // An image added while the sync ran is in `self.images`, so keep this side's list.
         return merged
     }

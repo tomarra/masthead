@@ -130,6 +130,13 @@ public struct Publisher: Sendable {
         var isLive = false
         if pr.state == .merged, let sha = pr.mergeCommitSHA {
             deploy = try await remote.workflowRuns(workflowFile: Self.deployWorkflow, headSHA: sha).first
+            if let failed = deploy, failed.outcome == .failure {
+                // Pages cancels a queued deploy when a newer push to main arrives, and a later deploy
+                // builds all of main: one that succeeded after this run shipped this commit too.
+                let later = try await remote.recentWorkflowRuns(workflowFile: Self.deployWorkflow, count: 10)
+                    .filter { $0.id > failed.id && $0.outcome == .success }.max { $0.id < $1.id }
+                if let later { deploy = later }
+            }
             if deploy?.outcome == .success {
                 if let live, let livePath {
                     isLive = await live.isLive(Site.url.appending(path: livePath))

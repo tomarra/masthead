@@ -404,7 +404,9 @@ struct DraftStatusBar: View {
         if !canSync {
             Label("Syncing is off: drafts stay on this device", systemImage: "iphone").foregroundStyle(.secondary)
         } else if draft.conflict != nil {
-            Label("This draft changed on another device too. Pick which version to keep.",
+            Label(draft.isEdit && draft.remote?.pullRequest == nil
+                    ? "This post changed on GitHub since you started editing it. Pick which version to keep."
+                    : "This draft changed on another device too. Pick which version to keep.",
                   systemImage: "exclamationmark.2").foregroundStyle(.orange)
         } else if isSyncing {
             Label("Syncing…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
