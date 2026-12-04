@@ -60,6 +60,8 @@ struct DraftSyncTests {
         #expect(synced.syncedAt == Self.now)
         #expect(github.calls == [
             "branchHead main", "createBranch \(branch)",
+            // Nothing on main has this file yet.
+            "blob \(path)",
             "commit \(branch) Add \(Self.today)-Hello-From-Masthead.md",
             "openPullRequest feat: Hello From Masthead",
         ])
@@ -258,6 +260,25 @@ struct DraftSyncTests {
         #expect(kept.id == closedWithEdits.id)
         #expect(kept.remote == nil)
         #expect(kept.text == closedWithEdits.text)
+    }
+
+    @Test("A new post never replaces a published post that has the same file")
+    func publishedFileIsNotReplaced() async {
+        let path = "_posts/\(Self.today)-Hello.md"
+        let github = InMemoryGitHub(main: [path: "---\nlayout: post\ntitle: Hello\n---\n\nPublished.\n"])
+        let failed = await syncer(github).sync(draft(title: "Hello"))
+        #expect(failed.syncError == DraftSyncer.SyncError.postExistsOnSite(path).errorDescription)
+        #expect(!github.calls.contains { $0.hasPrefix("commit") })
+        #expect(failed.remote?.pullRequest == nil)
+
+        // A new slug gets past it, on the branch the first try made.
+        var renamed = failed
+        renamed.customSlug = "Hello-Again"
+        let synced = await syncer(github).sync(renamed)
+        #expect(synced.syncError == nil)
+        #expect(synced.remote?.path == "_posts/\(Self.today)-Hello-Again.md")
+        #expect(github.files(on: "main")[path]?.contains("Published.") == true)
+        #expect(github.files(on: synced.remote!.branch)[path]?.contains("Published.") == true)
     }
 
     @Test("Discarding closes the PR and deletes the branch")

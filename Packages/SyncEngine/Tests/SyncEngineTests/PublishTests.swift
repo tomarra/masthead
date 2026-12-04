@@ -107,6 +107,37 @@ struct PublishTests {
         #expect(status.isLive)
     }
 
+    @Test("A Publish that can't mark the PR ready records nothing, so Publish can be tried again")
+    func failedReadyForReview() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        github.failures["markReadyForReview"] = GitHubError.rateLimited(resetAt: Self.now)
+        let failed = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: true)
+        #expect(failed.syncError != nil)
+        #expect(failed.publishing == nil)
+        #expect(github.pull(101)?.isDraft == true)
+        let status = try #require(try await publisher(github).status(of: failed))
+        #expect(!status.isReadyForReview)
+        #expect(status.stage == .drafting)
+
+        let retried = await publisher(github).publish(failed, keepDate: true, mergeWhenGreen: true)
+        #expect(retried.syncError == nil)
+        #expect(retried.publishing?.mergeWhenGreen == true)
+        #expect(github.pull(101)?.isDraft == false)
+    }
+
+    @Test("When auto-merge can't be turned on, the PR is still recorded as published, without it")
+    func failedAutoMerge() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        github.failures["enableAutoMerge"] = GitHubError.forbidden(message: "Auto-merge is off for this repository")
+        let published = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: true)
+        #expect(published.syncError != nil)
+        #expect(github.pull(101)?.isDraft == false)
+        #expect(published.publishing != nil)
+        #expect(published.publishing?.mergeWhenGreen == false)
+    }
+
     @Test("With checks already green, merge when green merges right away")
     func greenMergesNow() async throws {
         let github = InMemoryGitHub()
