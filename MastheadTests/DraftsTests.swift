@@ -23,6 +23,22 @@ struct DraftsTests {
         drafts.setText(post.serialized(), for: id)
     }
 
+    @Test("Failed local saves retain pending edits for retry")
+    func retryLocalSave() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("blocks directory creation".utf8).write(to: folder)
+        let drafts = Drafts(store: DraftStore(directory: folder), remote: nil)
+        let id = drafts.create(.post)
+        drafts.setText("Unsaved writing", for: id)
+        drafts.flushSaves()
+        #expect(drafts.saveProblems[id] != nil)
+        try FileManager.default.removeItem(at: folder)
+        drafts.flushSaves()
+        #expect(drafts.saveProblems[id] == nil)
+        #expect(drafts.store.loadAll().first?.text == "Unsaved writing")
+    }
+
     @Test("A new draft is selected and saved, but only syncs once it has content")
     func create() async throws {
         let (drafts, github, store) = Self.drafts()

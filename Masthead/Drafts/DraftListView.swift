@@ -4,6 +4,7 @@ import SyncEngine
 
 struct DraftListView: View {
     @Bindable var drafts: Drafts
+    @State private var showsRecovery = false
     @State private var pendingDelete: Set<Draft.ID> = []
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
@@ -37,6 +38,7 @@ struct DraftListView: View {
                 }
             }
         }
+        .sheet(isPresented: $showsRecovery) { UnreadableDraftsView(drafts: drafts) }
         .refreshable { await drafts.refresh() }
         .navigationTitle("Drafts")
         #if os(macOS)
@@ -45,6 +47,14 @@ struct DraftListView: View {
         #endif
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
+                if !drafts.unreadableFiles.isEmpty {
+                    Button("Recover Draft Files…") { showsRecovery = true }
+                    Banner(text: "Could not read draft files: " + drafts.unreadableFiles.joined(separator: ", ") + ". Originals were preserved.", systemImage: "exclamationmark.triangle", tint: .red)
+                }
+                if !drafts.saveProblems.isEmpty {
+                    Banner(text: "Some drafts could not be saved on this device. Keep Masthead open and retry saving.", systemImage: "externaldrive.badge.exclamationmark", tint: .red)
+                    Button("Retry Local Saves") { drafts.flushSaves() }
+                }
                 if let problem = drafts.problem {
                     Banner(text: problem, systemImage: "exclamationmark.triangle", tint: .red)
                 }

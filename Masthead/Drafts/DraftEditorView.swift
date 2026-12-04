@@ -27,6 +27,7 @@ struct DraftEditorView: View {
     @State private var pendingDelete: Set<Draft.ID> = []
     @State private var images = ImageImport()
     @State private var showsCompare = false
+    @State private var showsHistory = false
     @State private var editorProxy = MarkdownEditorProxy()
     @State private var showsPublish = false
     /// A word to select once the Publish sheet has closed.
@@ -62,6 +63,12 @@ struct DraftEditorView: View {
         .focusSection()
         #endif
         .safeAreaInset(edge: .top, spacing: 0) {
+            if let problem = drafts.saveProblems[id] {
+                VStack {
+                    Text("Not saved on this device: " + problem).foregroundStyle(.red)
+                    Button("Retry Save") { drafts.flushSaves() }
+                }
+            }
             let status = DraftStatusBar(draft: draft, isSyncing: drafts.syncing.contains(id), canSync: drafts.canSync,
                                         publishStatus: drafts.statuses[id], compare: { showsCompare = true }, publish: showPublish)
             // In a draft's own Mac window the usual "Draft PR #101 · synced" is the window's subtitle,
@@ -125,6 +132,7 @@ struct DraftEditorView: View {
             }
         }
         .imageImport(images, drafts: drafts, id: id, editor: editorProxy)
+        .sheet(isPresented: $showsHistory) { DraftRecoveryView(drafts: drafts, id: id) }
         .sheet(isPresented: $showsCompare) {
             ConflictView(drafts: drafts, id: id)
         }
@@ -233,6 +241,9 @@ struct DraftEditorView: View {
             ToolbarItem(id: "addImage") {
                 AddImageMenu(images: images)
                     .disabled(draft.isMerged)
+            }
+            ToolbarItem(id: "history") {
+                Button("History and Export", systemImage: "clock.arrow.circlepath") { showsHistory = true }
             }
             ToolbarItem(id: "sync") {
                 Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
@@ -435,6 +446,8 @@ struct ConflictView: View {
     let id: Draft.ID
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsTheirs = false
+    @State private var combined = ""
+    @State private var combining = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -442,11 +455,23 @@ struct ConflictView: View {
             Group {
                 if let draft = drafts.draft(id), let conflict = draft.conflict {
                     let layout = sizeClass == .compact ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-                    layout {
-                        version(Self.thisDevice, text: draft.text)
-                        Divider()
-                        version("On GitHub", text: conflict.text)
-                    }
+                    VStack {
+                        Toggle("Combine changes manually", isOn: $combining)
+                        if combining {
+                            Text("Edit the combined version below. Neither version is replaced until you choose Save Combined Version.")
+                            TextEditor(text: $combined).font(.system(.body, design: .monospaced))
+                            Button("Save Combined Version") {
+                                drafts.restoreText(combined, for: id)
+                                guard drafts.saveProblems[id] == nil else { return }
+                                keepMine()
+                            }
+                        }
+                        layout {
+                            version(Self.thisDevice, text: draft.text, other: conflict.text)
+                            Divider()
+                            version("On GitHub", text: conflict.text, other: draft.text)
+                        }
+                    }.onAppear { combined = draft.text }
                 } else {
                     ContentUnavailableView("No Conflict", systemImage: "checkmark.circle")
                 }
@@ -463,7 +488,7 @@ struct ConflictView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Keep…") {
                         Button("Keep This Device's Version", action: keepMine)
-                        Button("Use GitHub's Version", role: .destructive, action: useTheirs)
+                        Button("Use GitHub's Version", role: .destructive) { confirmsTheirs = true }
                     }
                 }
                 #else
@@ -481,7 +506,7 @@ struct ConflictView: View {
                 Button("Cancel", role: .cancel) {}
                     .keyboardShortcut(.defaultAction)
             } message: {
-                Text("What you wrote on this Mac since the last sync is replaced.")
+                Text("Your current text will be replaced. Its saved revision remains in Draft History.")
             }
         }
         #if os(macOS)
@@ -505,10 +530,25 @@ struct ConflictView: View {
     private static let thisDevice = "On this device"
     #endif
 
-    private func version(_ title: String, text: String) -> some View {
+    private func version(_ title: String, text: String, other: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.headline).padding(12)
-            MarkdownTextView(text: text, fontSize: 12)
+            let lines = text.components(separatedBy: "\n")
+            let otherLines = other.components(separatedBy: "\n")
+            let changed = Set(lines.difference(from: otherLines).compactMap { change -> Int? in
+                if case .insert(let offset, _, _) = change { return offset }
+                return nil
+            })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(lines.indices, id: \.self) { index in
+                        Text((changed.contains(index) ? "+ " : "  ") + lines[index])
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(changed.contains(index) ? Color.orange.opacity(0.18) : Color.clear)
+                    }
+                }.textSelection(.enabled).padding()
+            }
         }
     }
 }
