@@ -138,6 +138,26 @@ struct PublishTests {
         #expect(published.publishing?.mergeWhenGreen == false)
     }
 
+    @Test("A deploy cancelled by a newer push counts as deployed once a later deploy succeeds")
+    func supersededDeploy() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        let published = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: false)
+        let merged = try await publisher(github).merge(published)
+        let sha = try #require(merged.publishing?.mergeCommitSHA)
+        let url = URL(string: "https://github.com/run")!
+        github.setDeploys([WorkflowRun(id: 5, headSHA: sha, outcome: .failure, htmlURL: url)], for: sha)
+        #expect(try await publisher(github).status(of: merged)?.stage == .deployFailed)
+
+        // An older success doesn't count; a newer one does.
+        github.setDeploys([WorkflowRun(id: 4, headSHA: "older", outcome: .success, htmlURL: url)], for: "older")
+        #expect(try await publisher(github).status(of: merged)?.stage == .deployFailed)
+        github.setDeploys([WorkflowRun(id: 6, headSHA: "newer", outcome: .success, htmlURL: url)], for: "newer")
+        let status = try #require(try await publisher(github).status(of: merged))
+        #expect(status.stage == .live)
+        #expect(status.deploy?.id == 6)
+    }
+
     @Test("With checks already green, merge when green merges right away")
     func greenMergesNow() async throws {
         let github = InMemoryGitHub()
@@ -241,6 +261,46 @@ struct EditPostTests {
         #expect(github.calls.contains("commit \(branch) Update 2025-10-22-Chicago-Marathon-Race-Report.md"))
         #expect(synced.remote?.pullRequest?.title == "fix: update Chicago Marathon Race Report")
         #expect(!synced.isDirty)
+    }
+
+    @Test("An edit begun before main changed shows both versions instead of reverting main's change")
+    func staleBaseIsAConflict() async throws {
+        let newer = Self.text.replacingOccurrences(of: "a day.", with: "a day. Updated elsewhere.")
+        let github = InMemoryGitHub(main: [Self.path: newer])
+        var draft = Draft.editing(path: Self.path, text: Self.text)
+        draft.text = Self.text.replacingOccurrences(of: "certianly", with: "certainly")
+
+        let conflicted = await syncer(github).sync(draft)
+        #expect(conflicted.syncError == nil)
+        #expect(conflicted.conflict?.text == newer)
+        #expect(conflicted.editing?.text == newer)
+        #expect(!github.calls.contains { $0.hasPrefix("commit") })
+        #expect(conflicted.remote?.pullRequest == nil)
+
+        // Using GitHub's version leaves nothing to commit or open a PR for.
+        let theirs = await syncer(github).sync(DraftSyncer.useTheirs(conflicted))
+        #expect(theirs.text == newer)
+        #expect(theirs.syncError == nil)
+        #expect(theirs.remote?.pullRequest == nil)
+
+        // Keeping this device's version commits it, on purpose, and opens the PR.
+        let mine = await syncer(github).sync(DraftSyncer.keepMine(conflicted))
+        #expect(mine.syncError == nil)
+        #expect(github.files(on: try #require(mine.remote?.branch))[Self.path] == draft.text)
+        #expect(mine.remote?.pullRequest != nil)
+    }
+
+    @Test("An edit begun before main changed, but not touching it, takes main's text as its base")
+    func staleBaseSameAsMain() async throws {
+        let newer = Self.text.replacingOccurrences(of: "certianly", with: "certainly")
+        let github = InMemoryGitHub(main: [Self.path: newer])
+        var draft = Draft.editing(path: Self.path, text: Self.text)
+        draft.text = newer  // the same fix, made on two devices
+        let synced = await syncer(github).sync(draft)
+        #expect(synced.conflict == nil)
+        #expect(synced.syncError == nil)
+        #expect(!synced.isDirty)
+        #expect(synced.remote?.pullRequest == nil)
     }
 
     @Test("The file and URL never move: a new title or date keeps the published path")

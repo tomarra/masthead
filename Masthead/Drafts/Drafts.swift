@@ -293,7 +293,8 @@ final class Drafts {
         guard let syncer, let snapshot = draft(id), !snapshot.isMerged else { return }
         idleTasks[id]?.cancel()
         idleTasks[id] = nil
-        guard !syncing.contains(id) else {
+        // A publishing step syncs the draft itself: two syncs at once would both commit on the same head.
+        guard !syncing.contains(id), !publishing.contains(id) else {
             resyncWanted.insert(id)
             return
         }
@@ -499,6 +500,9 @@ final class Drafts {
             replace(merged, keepingRevision: merged.text != current.text)
         }
         publishProblems[id] = result.syncError
+        if resyncWanted.remove(id) != nil, draft(id)?.isDirty == true {
+            await sync(id)
+        }
         await refreshStatus(id)
     }
 
@@ -531,6 +535,9 @@ final class Drafts {
         publishProblems[id] = nil
         idleTasks[id]?.cancel()
         idleTasks[id] = nil
+        titleTasks[id]?.cancel()
+        titleTasks[id] = nil
+        resyncWanted.remove(id)
         unsaved.remove(id)
         drafts.removeAll { $0.id == id }
         try? store.delete(id)

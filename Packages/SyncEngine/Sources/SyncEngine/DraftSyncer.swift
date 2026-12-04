@@ -24,6 +24,7 @@ public protocol DraftRemote: Sendable {
     func disableAutoMerge(pullRequestID: String) async throws
     func mergePullRequest(number: Int, commitTitle: String, sha: String) async throws -> String
     func workflowRuns(workflowFile: String, headSHA: String) async throws -> [WorkflowRun]
+    func recentWorkflowRuns(workflowFile: String, count: Int) async throws -> [WorkflowRun]
 }
 
 extension GitHubClient: DraftRemote {}
@@ -76,11 +77,22 @@ public struct DraftSyncer: Sendable {
         if draft.isEdit, draft.remote == nil, !draft.isDirty { return draft }
         do {
             if draft.remote == nil {
-                draft.remote = try await createBranch(for: draft)
+                let state = try await createBranch(for: draft)
+                draft.remote = state
                 if let editing = draft.editing {
-                    // The branch starts as main, which already has the published file.
+                    // The branch starts as main, which already has the published file. Main may have
+                    // moved on since editing began (an edit merged from another device), so its file
+                    // is the base, and one that differs from the text editing began with is a conflict
+                    // rather than something to overwrite.
+                    let onMain = try await remote.blob(ref: state.headOid, path: editing.path)?.text ?? editing.text
                     draft.remote?.path = editing.path
-                    draft.syncedText = editing.text
+                    draft.editing?.text = onMain
+                    draft.syncedText = onMain
+                    if onMain != editing.text, onMain != draft.text {
+                        draft.conflict = Draft.Conflict(text: onMain, headOid: state.headOid, path: editing.path)
+                        draft.syncError = nil
+                        return draft
+                    }
                 }
             }
             if draft.isDirty {
