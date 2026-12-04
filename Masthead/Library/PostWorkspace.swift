@@ -67,9 +67,15 @@ struct PostWorkspace<Editor: View>: View {
         .focusedSceneValue(\.workspacePane, showsSideBySide ? nil : $pane)
         #if os(macOS)
         // On the Mac the switch sits in the toolbar, like Xcode's editor modes, not above the text.
+        // The item is always there and only its picker hides: `width` changes during layout (it starts
+        // at 0, and the inspector or a resize crosses the threshold), and adding or removing a toolbar
+        // item from inside a layout pass makes NSToolbar throw (_NSAppKitCrashPoint).
         .toolbar {
-            if !showsSideBySide {
-                ToolbarItem(placement: .principal) { panePicker }
+            ToolbarItem(placement: .principal) {
+                panePicker
+                    .opacity(showsSideBySide ? 0 : 1)
+                    .disabled(showsSideBySide)
+                    .accessibilityHidden(showsSideBySide)
             }
         }
         #endif
