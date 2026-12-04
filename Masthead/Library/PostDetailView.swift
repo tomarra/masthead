@@ -59,13 +59,25 @@ struct PostDetailView: View {
             .task(id: post.blobOid) { await load() }
     }
 
-    @ViewBuilder
+    /// The workspace is there from the first frame, with loading or an error covering it: it owns the
+    /// toolbar's centered pane picker, and that item appearing on its own once the text arrives (just
+    /// after switching sections swapped the rest of the toolbar) made NSToolbar throw mid-layout.
     private var content: some View {
-        if let text {
-            PostWorkspace(styles: library.styles, text: text, filename: post.path) {
-                MarkdownTextView(text: text, fontSize: fontSize)
+        PostWorkspace(styles: library.styles, text: text ?? "", filename: post.path) {
+            MarkdownTextView(text: text ?? "", fontSize: fontSize)
+        }
+        .overlay {
+            if text == nil {
+                placeholder
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.background)
             }
-        } else if let loadError {
+        }
+    }
+
+    @ViewBuilder
+    private var placeholder: some View {
+        if let loadError {
             ContentUnavailableView {
                 Label("Couldn't Load This Post", systemImage: "exclamationmark.triangle")
             } description: {
