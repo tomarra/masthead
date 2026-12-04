@@ -70,7 +70,7 @@ private struct SplitView: View {
                         if sitePage == .assets {
                             SiteAssetsView(maintenance: site, drafts: drafts)
                         } else {
-                            SiteTextMaintenanceView(maintenance: site, mode: sitePage.rawValue)
+                            SiteTextMaintenanceView(maintenance: site, page: sitePage)
                         }
                     }
                     .id(sitePage)

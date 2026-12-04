@@ -31,3 +31,22 @@ struct ManageSiteList: View {
         .navigationTitle("Manage Site")
     }
 }
+
+extension View {
+    /// The maintenance PR's checks and merge in a sheet, from a Manage Site screen's toolbar.
+    func maintenancePullRequestSheet(isPresented: Binding<Bool>, maintenance: SiteMaintenance) -> some View {
+        sheet(isPresented: isPresented) {
+            NavigationStack {
+                ChorePullRequestView(maintenance: maintenance, addWord: { await maintenance.dictionary.add($0) })
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { isPresented.wrappedValue = false }
+                        }
+                    }
+            }
+            #if os(macOS)
+            .frame(minWidth: 520, minHeight: 560)
+            #endif
+        }
+    }
+}

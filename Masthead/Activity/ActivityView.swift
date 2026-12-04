@@ -5,55 +5,72 @@ import SyncEngine
 /// Open PRs with their checks, recent merges and recent deploys, newest first. Rows open on GitHub.
 struct ActivityView: View {
     let feed: ActivityFeed
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         List {
-            if let problem = feed.problem {
-                Section {
-                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    Button("Try Again") { Task { await feed.refresh() } }
-                }
-            }
             if let snapshot = feed.snapshot {
                 Section("Open Pull Requests") {
-                    if snapshot.open.isEmpty { Text("None").foregroundStyle(.secondary) }
+                    if snapshot.open.isEmpty { emptyRow }
                     ForEach(snapshot.open) { item in
-                        row(title: item.pullRequest.title,
-                            detail: "#\(item.pullRequest.number)\(item.pullRequest.isDraft ? " · Draft" : "")\(item.pullRequest.autoMergeEnabled ? " · Auto-merge on" : "")",
-                            outcome: item.checks, outcomeLabel: Self.checksLabel(item.checks), url: item.pullRequest.htmlURL)
+                        ActivityRow(title: item.pullRequest.title,
+                                    detail: "#\(item.pullRequest.number)\(item.pullRequest.isDraft ? " · Draft" : "")\(item.pullRequest.autoMergeEnabled ? " · Auto-merge on" : "")",
+                                    outcome: item.checks, outcomeLabel: Self.checksLabel(item.checks), url: item.pullRequest.htmlURL)
                     }
                 }
                 Section("Recently Merged") {
-                    if snapshot.merged.isEmpty { Text("None").foregroundStyle(.secondary) }
+                    if snapshot.merged.isEmpty { emptyRow }
                     ForEach(snapshot.merged, id: \.number) { pr in
-                        row(title: pr.title,
-                            detail: "#\(pr.number)" + (pr.mergedAt.map { " · \($0.formatted(.relative(presentation: .named)))" } ?? ""),
-                            outcome: nil, outcomeLabel: "Merged", url: pr.htmlURL)
+                        ActivityRow(title: pr.title,
+                                    detail: "#\(pr.number)" + (pr.mergedAt.map { " · \($0.formatted(.relative(presentation: .named)))" } ?? ""),
+                                    outcome: nil, outcomeLabel: "Merged", url: pr.htmlURL)
                     }
                 }
                 Section("Deploys") {
-                    if snapshot.deploys.isEmpty { Text("None").foregroundStyle(.secondary) }
+                    if snapshot.deploys.isEmpty { emptyRow }
                     ForEach(snapshot.deploys) { run in
-                        VStack(alignment: .leading, spacing: 4) {
-                            row(title: run.title ?? String(run.headSHA.prefix(7)),
-                                detail: (run.startedAt ?? run.updatedAt).map { $0.formatted(.relative(presentation: .named)) } ?? "",
-                                outcome: run.outcome, outcomeLabel: Self.deployLabel(run.outcome), url: run.htmlURL)
-                            if run.outcome == .failure {
-                                // A failed deploy leaves the merged post off the site until it runs again.
-                                Button(feed.rerunning.contains(run.id) ? "Re-run Requested" : "Re-run Failed Jobs") {
-                                    Task { await feed.rerun(run); await feed.refresh() }
-                                }
-                                .disabled(feed.rerunning.contains(run.id))
-                                .buttonStyle(.borderless)
+                        ActivityRow(title: run.title ?? String(run.headSHA.prefix(7)),
+                                    detail: (run.startedAt ?? run.updatedAt).map { $0.formatted(.relative(presentation: .named)) } ?? "",
+                                    outcome: run.outcome, outcomeLabel: Self.deployLabel(run.outcome), url: run.htmlURL)
+                        if run.outcome == .failure {
+                            // A failed deploy leaves the merged post off the site until it runs again.
+                            Button(feed.rerunning.contains(run.id) ? "Re-run Requested" : "Re-run Failed Jobs",
+                                   systemImage: "arrow.counterclockwise") {
+                                Task { await feed.rerun(run); await feed.refresh() }
                             }
+                            .disabled(feed.rerunning.contains(run.id))
                         }
                     }
                 }
-            } else if feed.isLoading {
-                ProgressView().frame(maxWidth: .infinity)
-            } else if !feed.isAvailable {
-                ContentUnavailableView("Not Signed In", systemImage: "person.crop.circle.badge.questionmark")
+            }
+        }
+        // Fill the column so loading never changes the split view's layout.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay {
+            if feed.snapshot == nil {
+                if !feed.isAvailable {
+                    ContentUnavailableView("Not Signed In", systemImage: "person.crop.circle.badge.questionmark",
+                                           description: Text("Sign in to see pull requests and deploys."))
+                } else if feed.isLoading {
+                    ProgressView("Loading activity…")
+                } else if feed.problem != nil {
+                    ContentUnavailableView {
+                        Label("Couldn't Load Activity", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("Try Again") { Task { await feed.refresh() } }
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let problem = feed.problem { Banner(text: problem, systemImage: "exclamationmark.triangle", tint: .orange) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let updatedAt = feed.updatedAt {
+                Text("Updated \(updatedAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar)
             }
         }
         .navigationTitle("Activity")
@@ -61,15 +78,11 @@ struct ActivityView: View {
             ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await feed.refresh() } }
                     .disabled(feed.isLoading || !feed.isAvailable)
+                    .help("Reload pull requests and deploys (⌘R)")
             }
         }
+        .focusedSceneValue(\.refreshAction, feed.isLoading || !feed.isAvailable ? nil : MenuAction { Task { await feed.refresh() } })
         .refreshable { await feed.refresh() }
-        .safeAreaInset(edge: .bottom) {
-            if let updatedAt = feed.updatedAt {
-                Text("Updated \(updatedAt.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary).padding(6)
-            }
-        }
         .task {
             while !Task.isCancelled {
                 await feed.refresh()
@@ -78,22 +91,8 @@ struct ActivityView: View {
         }
     }
 
-    private func row(title: String, detail: String, outcome: RunOutcome?, outcomeLabel: String, url: URL) -> some View {
-        Button { openURL(url) } label: {
-            HStack(alignment: .firstTextBaseline) {
-                Image(systemName: Self.symbol(outcome)).foregroundStyle(Self.color(outcome))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).lineLimit(2)
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(outcomeLabel).font(.caption).foregroundStyle(Self.color(outcome))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens on GitHub")
+    private var emptyRow: some View {
+        Text("None").foregroundStyle(.secondary)
     }
 
     static func checksLabel(_ outcome: RunOutcome?) -> String {
@@ -128,6 +127,39 @@ struct ActivityView: View {
         case .failure: .red
         case .pending: .orange
         case nil: .secondary
+        }
+    }
+}
+
+/// A pull request or deploy; opens it on GitHub.
+private struct ActivityRow: View {
+    let title: String
+    let detail: String
+    let outcome: RunOutcome?
+    let outcomeLabel: String
+    let url: URL
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button { openURL(url) } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: ActivityView.symbol(outcome)).foregroundStyle(ActivityView.color(outcome))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).lineLimit(2)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(outcomeLabel).font(.caption).foregroundStyle(ActivityView.color(outcome))
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens on GitHub")
+        .contextMenu {
+            Button("Open on GitHub", systemImage: "arrow.up.forward.square") { openURL(url) }
+            Button("Copy Link", systemImage: "doc.on.doc") { Pasteboard.copy(url.absoluteString) }
         }
     }
 }
