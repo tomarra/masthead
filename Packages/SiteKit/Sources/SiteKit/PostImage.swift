@@ -74,6 +74,46 @@ public enum PostImage {
         return names.filter { seen.insert($0).inserted }
     }
 
+    /// The images in a body that have no alt text, by their `src` (a bare filename for the site's own
+    /// images), in order: markdown `![](…)` with a blank alt, and `<img>` tags (image pairs) with a
+    /// missing or blank `alt`. Code spans and fenced code are not looked at.
+    public static func missingAlt(in body: String) -> [String] {
+        var missing: [String] = []
+        for line in withoutCode(body) {
+            for match in line.matches(of: /!\[([^\]]*)\]\(\s*<?([^\s)>]+)/) where match.output.1.trimmingCharacters(in: .whitespaces).isEmpty {
+                missing.append(displayName(String(match.output.2)))
+            }
+            for match in line.matches(of: /<img\b[^>]*>/.ignoresCase()) {
+                let tag = String(match.output)
+                let alt = tag.firstMatch(of: /\balt\s*=\s*"([^"]*)"/.ignoresCase())?.output.1
+                    ?? tag.firstMatch(of: /\balt\s*=\s*'([^']*)'/.ignoresCase())?.output.1
+                guard (alt ?? "").trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+                let src = tag.firstMatch(of: /\bsrc\s*=\s*["']([^"']*)["']/.ignoresCase()).map { String($0.output.1) } ?? "image"
+                missing.append(displayName(src))
+            }
+        }
+        return missing
+    }
+
+    /// `images/posts/x.webp` (with or without `{{site.baseurl}}/`) as `x.webp`; anything else as written.
+    private static func displayName(_ src: String) -> String {
+        src.firstMatch(of: /images\/posts\/([^\s)"'?#<>]+)/).map { String($0.output.1) } ?? src
+    }
+
+    /// The body's lines outside fenced code, with inline code spans blanked.
+    private static func withoutCode(_ body: String) -> [String] {
+        var lines: [String] = []
+        var fenced = false
+        for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") || line.trimmingCharacters(in: .whitespaces).hasPrefix("~~~") {
+                fenced.toggle()
+                continue
+            }
+            if !fenced { lines.append(String(line).replacing(/`[^`]*`/, with: "")) }
+        }
+        return lines
+    }
+
     /// A filename for a new image: `<stem>.webp`, or `<stem>-2.webp` and so on when `taken` has it.
     /// The stem keeps letters, digits, dots, dashes and underscores; anything else becomes a dash.
     public static func filename(stem: String, taken: Set<String>) -> String {

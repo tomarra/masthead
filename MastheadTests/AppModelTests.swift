@@ -28,7 +28,7 @@ struct AppModelTests {
 
     func signedInModel(_ factory: Factory) async -> AppModel {
         let session = Session(store: InMemoryTokenStore(),
-                              makeClient: { GitHubClient(token: $0, transport: StubTransport()) })
+                              makeClient: { GitHubClient(token: $0, transport: StubTransport(), onUnauthorized: $1) })
         await session.signIn(token: SessionTests.token)
         return AppModel(session: session, makeWorkspace: { factory.make($0) })
     }

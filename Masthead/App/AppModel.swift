@@ -75,6 +75,8 @@ final class AppModel {
     /// Drops the workspace after signing out, so a new token never talks through the old client.
     func endWorkspace() {
         guard !isDemo else { return }
+        // Edits wait half a second before saving: write them before the drafts go.
+        workspace?.drafts.flushSaves()
         workspace = nil
     }
 

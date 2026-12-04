@@ -27,6 +27,9 @@ final class Library {
     private(set) var isRefreshing = false
     private(set) var problem: String?
     private(set) var styles: SiteStyles
+    /// The site's cspell words on `main`, which the editor's spell checker accepts too. Remembered
+    /// between launches, so it works offline.
+    private(set) var knownWords: Set<String>
 
     var section: Section = .published
     var search = ""
@@ -37,6 +40,8 @@ final class Library {
     }
 
     private let indexer: PostIndexer
+    private let source: any PostSource
+    private let cache: BlobCache
     private let store: PostIndexStore
     private let styleStore: SiteStylesStore
     private let now: @Sendable () -> Date
@@ -53,6 +58,9 @@ final class Library {
         self.defaults = defaults
         sort = PostSort(rawValue: defaults.string(forKey: PostSort.defaultsKey) ?? "") ?? .newest
         indexer = PostIndexer(source: source, cache: cache)
+        self.source = source
+        self.cache = cache
+        knownWords = Set(defaults.stringArray(forKey: Self.knownWordsKey) ?? [])
         self.store = store
         self.styleStore = styleStore
         self.now = now
@@ -101,6 +109,32 @@ final class Library {
 
     func refreshStyles(force: Bool = false) async {
         styles = await styleStore.refreshed(force: force, now: now())
+    }
+
+    static let knownWordsKey = "library.knownWords"
+
+    /// Rereads `.vscode/cspell.json` on `main`. Two small calls, and the text comes from the blob cache
+    /// when it hasn't changed. A failure keeps the words already known.
+    func refreshKnownWords() async {
+        let path = CSpellDictionary.path as NSString
+        do {
+            guard let tree = try await source.tree(ref: Site.defaultBranch, path: path.deletingLastPathComponent),
+                  let entry = tree.entries.first(where: { $0.name == path.lastPathComponent && $0.type == "blob" }) else { return }
+            let text: String
+            if let cached = cache.text(for: entry.oid) {
+                text = cached
+            } else {
+                guard let fetched = try await source.blobs(oids: [entry.oid], batchSize: 1)[entry.oid]?.text else { return }
+                try? cache.store(fetched, for: entry.oid)
+                text = fetched
+            }
+            let words = Set(try CSpellDictionary(text: text).words)
+            guard words != knownWords else { return }
+            knownWords = words
+            defaults.set(words.sorted(), forKey: Self.knownWordsKey)
+        } catch {
+            // Offline or unreadable: the remembered list still applies.
+        }
     }
 
     func text(of post: IndexedPost) async throws -> String {

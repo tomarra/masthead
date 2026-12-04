@@ -1,4 +1,5 @@
 import Foundation
+import GitHubKit
 import PreviewKit
 import SyncEngine
 import Testing
@@ -97,10 +98,51 @@ struct LibraryTests {
         #expect(Library.Section(storageKey: "year:later") == nil)
     }
 
+    @Test("The site's cspell words load from main, are remembered offline, and follow changes")
+    func knownWords() async throws {
+        let root = URL.temporaryDirectory.appending(path: "library-words-\(UUID().uuidString)")
+        let defaults = UserDefaults(suiteName: "library-words-\(UUID().uuidString)")!
+        let source = DictionarySource(text: "{\n  \"words\": [\n    \"masthead\",\n    \"nittany\"\n  ]\n}\n")
+        func make(_ source: any PostSource) -> Library {
+            Library(source: source, cache: BlobCache(directory: root.appending(path: "b")),
+                    store: PostIndexStore(url: root.appending(path: "i.json")), defaults: defaults)
+        }
+        let library = make(source)
+        #expect(library.knownWords.isEmpty)
+        await library.refreshKnownWords()
+        #expect(library.knownWords == ["masthead", "nittany"])
+
+        // Offline: the remembered list still applies.
+        let offline = make(DictionarySource(text: nil))
+        #expect(offline.knownWords == ["masthead", "nittany"])
+        await offline.refreshKnownWords()
+        #expect(offline.knownWords == ["masthead", "nittany"])
+
+        await make(DictionarySource(text: "{\"words\": [\"zwift\"]}")).refreshKnownWords()
+        #expect(make(source).knownWords == ["zwift"])
+    }
+
     @Test("Without the network, styles fall back instead of failing")
     func stylesOffline() async throws {
         let (library, _) = try Self.library(Self.files)
         await library.refreshStyles()
         #expect(library.styles == .fallback)
+    }
+}
+
+/// Serves only `.vscode/cspell.json`, or fails like an offline client when `text` is nil.
+private struct DictionarySource: PostSource {
+    let text: String?
+    var oid: String { LocalPostSource.oid(text ?? "") }
+
+    func tree(ref: String, path: String) async throws -> Tree? {
+        guard text != nil else { throw URLError(.notConnectedToInternet) }
+        guard path == ".vscode" else { return nil }
+        return Tree(oid: LocalPostSource.oid(oid), entries: [TreeEntry(name: "cspell.json", path: ".vscode/cspell.json", type: "blob", oid: oid)])
+    }
+
+    func blobs(oids: [String], batchSize: Int) async throws -> [String: Blob] {
+        guard let text else { throw URLError(.notConnectedToInternet) }
+        return oids.contains(oid) ? [oid: Blob(oid: oid, byteSize: text.utf8.count, text: text)] : [:]
     }
 }

@@ -65,4 +65,41 @@ struct PostImageTests {
         #expect(PostImage.filename(stem: "///", taken: []) == "image.webp")
         #expect(PostImage.filename(stem: "Café", taken: []) == "Caf.webp")
     }
+
+    @Test("Images with blank alt text are found, in markdown and image pairs; code is skipped")
+    func missingAlt() {
+        let body = """
+
+        ![]({{site.baseurl}}/images/posts/Bike.webp)
+        ![On the run]({{site.baseurl}}/images/posts/Run.webp)
+        ![  ](https://example.com/remote.png)
+        <div class="image-pair">
+          <figure>
+            <img class="image-pair-img" src="{{site.baseurl}}/images/posts/Left.webp" alt="">
+          </figure>
+          <figure>
+            <img class="image-pair-img" src="{{site.baseurl}}/images/posts/Right.webp" alt="The finish">
+          </figure>
+          <img src="{{site.baseurl}}/images/posts/NoAlt.webp">
+        </div>
+        Inline `![](images/posts/Code.webp)` is code.
+        ```
+        ![](images/posts/Fenced.webp)
+        ```
+
+        """
+        #expect(PostImage.missingAlt(in: body) == ["Bike.webp", "https://example.com/remote.png", "Left.webp", "NoAlt.webp"])
+        #expect(PostImage.missingAlt(in: PostImage.markdown(filename: "a.webp", alt: "A") + "\n" +
+            PostImage.pairMarkdown([.init(filename: "b.webp", alt: "B"), .init(filename: "c.webp", alt: "C")])).isEmpty)
+    }
+
+    @Test("Every published post has alt text on every image")
+    func publishedPostsHaveAlt() throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/_posts")
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.pathExtension == "md" {
+            let post = try Post(parsing: String(contentsOf: file, encoding: .utf8))
+            #expect(PostImage.missingAlt(in: post.body).isEmpty, "\(file.lastPathComponent)")
+        }
+    }
 }

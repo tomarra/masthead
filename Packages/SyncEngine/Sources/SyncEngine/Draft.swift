@@ -237,6 +237,9 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         return nil
     }
 
+    /// Images in the body with no alt text, which Publish asks for first.
+    public var imagesMissingAlt: [String] { PostImage.missingAlt(in: body) }
+
     /// Images this device holds that the text uses: what the branch should have.
     public var imagesToCommit: [String] {
         let local = Set(images)

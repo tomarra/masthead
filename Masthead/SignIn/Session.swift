@@ -19,7 +19,8 @@ final class Session {
     private(set) var problem: String?
 
     private let store: any TokenStore
-    private let makeClient: @Sendable (String) -> GitHubClient
+    /// A client for a token; the closure is called if GitHub refuses that token.
+    private let makeClient: @Sendable (_ token: String, _ onUnauthorized: @escaping @Sendable () -> Void) -> GitHubClient
     private let now: @Sendable () -> Date
 
     /// Warn this long before the token expires (fine-grained tokens last at most a year).
@@ -27,7 +28,9 @@ final class Session {
 
     init(
         store: any TokenStore,
-        makeClient: @escaping @Sendable (String) -> GitHubClient = { GitHubClient(token: $0) },
+        makeClient: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> GitHubClient = {
+            GitHubClient(token: $0, onUnauthorized: $1)
+        },
         now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
@@ -35,10 +38,22 @@ final class Session {
         self.now = now
     }
 
-    /// A client for the signed-in token, for the rest of the app.
+    /// A client for the signed-in token, for the rest of the app. If GitHub refuses the token later
+    /// (revoked or expired while the app runs), the app goes back to sign-in.
     func client() -> GitHubClient? {
         guard case .signedIn = state, let token = try? store.load() else { return nil }
-        return makeClient(token)
+        return makeClient(token) { [weak self] in
+            Task { @MainActor in self?.tokenRefused(token) }
+        }
+    }
+
+    /// GitHub answered 401 to `token`. If it's still the signed-in one, forget it and ask for a new one;
+    /// a client of an older token finishing late changes nothing.
+    func tokenRefused(_ token: String) {
+        guard case .signedIn = state, (try? store.load()) == token else { return }
+        try? store.delete()
+        problem = "GitHub stopped accepting your token. It may have expired or been revoked. Paste a new one; your drafts are kept on this device."
+        state = .signedOut
     }
 
     /// On launch: pick up a token saved on this or another device (iCloud Keychain) and check it still works.
@@ -115,7 +130,8 @@ final class Session {
     }
 
     private func verify(_ token: String) async throws -> RepositoryAccess {
-        let access = try await makeClient(token).repositoryAccess()
+        // A refusal here is the thrown error, which the callers handle.
+        let access = try await makeClient(token, {}).repositoryAccess()
         guard access.canPush else {
             throw SignInError(message: "This token can read \(access.nameWithOwner) but can't write to it. Give it Contents and Pull requests write access.")
         }

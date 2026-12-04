@@ -56,7 +56,8 @@ struct DraftEditorView: View {
                                imageIntake: images.intake(drafts: drafts, id: id),
                                pasteURL: takePastedLink,
                                insertImage: { images.showsPhotoPicker = true },
-                               resolveImage: imageResolver())
+                               resolveImage: imageResolver(),
+                               knownWords: library.knownWords)
             }
         }
         #if os(macOS)
