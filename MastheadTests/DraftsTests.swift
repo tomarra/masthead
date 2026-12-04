@@ -183,6 +183,31 @@ struct DraftImagesTests {
         #expect(drafts.draft(id)?.images == [used])
     }
 
+    @Test("A new image takes the name typed in its sheet; one already in the text keeps its name")
+    func renameBeforeInsert() async throws {
+        let (drafts, _, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Happy Valley", in: drafts, id)
+        let year = drafts.draft(id)!.date.year
+        let added = try await drafts.addImage(Self.png(), suggestedName: "IMG_1234", to: id)
+        let stem = drafts.suggestedImageStem(for: id, alt: "The swim")
+        #expect(stem == "\(year)_Happy_Valley_Swim")
+
+        let renamed = try drafts.renameImage(added, toStem: stem, in: id)
+        #expect(renamed == "\(stem).webp")
+        #expect(drafts.draft(id)?.images == [renamed])
+        #expect(drafts.imageFiles(for: id)[renamed] != nil)
+        #expect(drafts.store.imageFileURL(added, for: id) == nil)
+
+        // A second image asking for the same name gets the next free one.
+        let second = try await drafts.addImage(Self.png(), suggestedName: "IMG_1235", to: id)
+        #expect(try drafts.renameImage(second, toStem: stem, in: id) == "\(stem)-2.webp")
+
+        // Once the text uses it, renaming would break the reference, so it's left alone.
+        drafts.setText(drafts.draft(id)!.text + PostImage.markdown(filename: renamed, alt: "The swim") + "\n", for: id)
+        #expect(try drafts.renameImage(renamed, toStem: "Other", in: id) == renamed)
+    }
+
     @Test("Something that isn't an image is refused")
     func notAnImage() async {
         let (drafts, _, _) = DraftsTests.drafts()

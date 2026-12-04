@@ -236,6 +236,19 @@ public actor GitHubClient {
         return try decode(PullRequestResponse.self, data).pullRequest
     }
 
+    /// A pull request's description; nil when it has none.
+    public func pullRequestBody(number: Int) async throws -> String? {
+        struct Response: Decodable { let body: String? }
+        let (data, _) = try await rest("GET", repoPath("/pulls/\(number)"))
+        return try decode(Response.self, data).body
+    }
+
+    /// Replaces a pull request's description, such as to add `Closes #N` lines.
+    public func updatePullRequestBody(number: Int, body: String) async throws {
+        struct Body: Encodable { let body: String }
+        _ = try await rest("PATCH", repoPath("/pulls/\(number)"), json: Body(body: body))
+    }
+
     /// Closes a pull request without merging it.
     public func closePullRequest(number: Int) async throws -> PullRequest {
         struct Body: Encodable { let state = "closed" }

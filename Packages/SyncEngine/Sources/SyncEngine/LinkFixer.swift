@@ -6,6 +6,8 @@ import SiteKit
 public protocol LinkHealthRemote: DraftRemote {
     func issues(labels: [String], state: GitHubIssue.State) async throws -> [GitHubIssue]
     func dispatchWorkflow(_ workflowFile: String, ref: String) async throws
+    func pullRequestBody(number: Int) async throws -> String?
+    func updatePullRequestBody(number: Int, body: String) async throws
 }
 
 extension GitHubClient: LinkHealthRemote {}
@@ -188,6 +190,12 @@ public struct LinkFixer: Sendable {
                 pr = existing
             }
             state.pullRequest = .init(pr)
+        } else if let pr = state.pullRequest {
+            // A report that arrived after the PR opened is closed by it too, and the new fixes are listed.
+            let body = try await remote.pullRequestBody(number: pr.number) ?? ""
+            if let updated = Self.updatedPullRequestBody(body, fixes: fixes, closing: closing) {
+                try await remote.updatePullRequestBody(number: pr.number, body: updated)
+            }
         }
         return state
     }
@@ -283,6 +291,20 @@ public struct LinkFixer: Sendable {
                 result.insert(link.id)
             }
         }
+        return result
+    }
+
+    /// `body` with a `Closes #N` line for each report it doesn't close yet, at the top, and a line for
+    /// each fix it doesn't list, at the end. Nil when it already has them all.
+    static func updatedPullRequestBody(_ body: String, fixes: [LinkFix], closing: [Int]) -> String? {
+        let closed = Set(body.matches(of: /(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/).compactMap { Int($0.output.1) })
+        let closes = Array(Set(closing).subtracting(closed)).sorted().map { "Closes #\($0)" }
+        var listed = Set(body.split(separator: "\n").map(String.init))
+        let changes = fixes.map(describe).filter { listed.insert($0).inserted }
+        guard !closes.isEmpty || !changes.isEmpty else { return nil }
+        var result = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !closes.isEmpty { result = closes.joined(separator: "\n") + (result.isEmpty ? "" : "\n" + result) }
+        if !changes.isEmpty { result += (result.isEmpty ? "" : "\n") + changes.joined(separator: "\n") }
         return result
     }
 
