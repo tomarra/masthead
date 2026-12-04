@@ -77,7 +77,7 @@ struct PublishView: View {
                         .padding(12)
                         .background(.red.opacity(0.08), in: .rect(cornerRadius: 10))
                 }
-                if draft.publishing == nil, !draft.imagesMissingAlt.isEmpty {
+                if needsPublish(draft), !draft.imagesMissingAlt.isEmpty {
                     missingAltNotice(draft.imagesMissingAlt)
                 }
                 layout {
@@ -150,7 +150,7 @@ struct PublishView: View {
 
     @ViewBuilder
     private func actionsCard(_ draft: Draft, status: PublishStatus?) -> some View {
-        let isPublished = draft.publishing != nil
+        let isPublished = !needsPublish(draft)
         let busy = drafts.publishing.contains(id)
         VStack(alignment: .leading, spacing: 12) {
             Toggle(isOn: Binding(get: { mergeWhenGreen }, set: { value in
@@ -255,6 +255,14 @@ struct PublishView: View {
 
     // MARK: Text
 
+    /// Publish hasn't been done, or GitHub still has the PR as a draft well after it was (an earlier
+    /// Publish that failed partway): either way, Publish is offered.
+    private func needsPublish(_ draft: Draft) -> Bool {
+        guard draft.publishing != nil else { return true }
+        guard let status = drafts.statuses[id] else { return false }
+        return status.pullRequest.state == .open && !status.isReadyForReview
+    }
+
     private func filesSummary(_ draft: Draft) -> String {
         let images = Set(draft.imagesToCommit + draft.syncedImages).count
         let post = draft.isEdit ? "1 post edited" : "1 post"
@@ -262,7 +270,7 @@ struct PublishView: View {
     }
 
     private func dateSummary(_ draft: Draft) -> String {
-        if draft.isEdit || keepDate || draft.publishing != nil {
+        if draft.isEdit || keepDate || !needsPublish(draft) {
             return draft.post?.time.map { "\(draft.date) \($0.formattedShort)" } ?? draft.date.description
         }
         let today = PostDate.today()
@@ -271,7 +279,7 @@ struct PublishView: View {
 
     /// The path once published: dated today unless kept.
     private func publishPath(_ draft: Draft) -> PostPath {
-        guard !draft.isEdit, !keepDate, draft.publishing == nil else { return draft.path }
+        guard !draft.isEdit, !keepDate, needsPublish(draft) else { return draft.path }
         return PostPath(date: PostDate.today(), slug: draft.slug)
     }
 

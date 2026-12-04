@@ -243,6 +243,26 @@ struct DraftSyncTests {
         #expect(adopted.isDirty)
     }
 
+    @Test("A PR that can't be read is skipped and reported; the others still come in")
+    func unreadablePullRequestIsSkipped() async throws {
+        let github = InMemoryGitHub()
+        let first = await syncer(github).sync(draft(title: "First"))
+        let second = await syncer(github).sync(draft(title: "Second"))
+        github.failures["blob \(try #require(first.remote?.path))"] = GitHubError.graphQL(messages: ["Something went wrong"])
+
+        let result = try await syncer(github).reconcile([])
+        #expect(result.adopted.map(\.remote?.branch) == [second.remote?.branch])
+        #expect(result.failures == ["#101: Something went wrong"])
+    }
+
+    @Test("Offline or rate limited ends the refresh rather than skipping every PR")
+    func systemicFailureThrows() async throws {
+        let github = InMemoryGitHub()
+        let first = await syncer(github).sync(draft(title: "First"))
+        github.failures["blob \(try #require(first.remote?.path))"] = URLError(.notConnectedToInternet)
+        await #expect(throws: URLError.self) { _ = try await syncer(github).reconcile([]) }
+    }
+
     @Test("Merged PRs remove their drafts; closed ones too, unless there are unsynced edits")
     func closedAndMerged() async throws {
         let github = InMemoryGitHub()
