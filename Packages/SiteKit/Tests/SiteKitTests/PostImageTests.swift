@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SiteKit
 
@@ -11,6 +12,26 @@ struct PostImageTests {
             "![On the bike]({{site.baseurl}}/images/posts/Bike.webp)\n_Mile 30_")
         #expect(PostImage.markdown(filename: "a.webp", alt: "a [b]\nc", caption: "  ") ==
             "![a (b) c]({{site.baseurl}}/images/posts/a.webp)")
+    }
+
+    @Test("An image pair matches the markup in the Chicago Marathon post, byte for byte")
+    func pair() throws {
+        let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/_posts/2025-10-22-Chicago-Marathon-Race-Report.md")
+        let post = try String(contentsOf: fixtures, encoding: .utf8)
+        let markup = PostImage.pairMarkdown([
+            .init(filename: "2025_Chicago_Marathon_Kim.webp", alt: "Kim before the race", caption: "Kim, running her 10th Chicago Marathon"),
+            .init(filename: "2025_Chicago_Marathon_Mindi.webp", alt: "Mindi before the race", caption: "Mindi, ready to run Chicago"),
+        ])
+        #expect(post.contains(markup + "\n"))
+        // No caption, no <em>; quotes and angle brackets escaped.
+        #expect(PostImage.pairMarkdown([.init(filename: "a.webp", alt: "A \"big\" <day>", caption: " ")]) == """
+        <div class="image-pair">
+          <figure>
+            <img class="image-pair-img" src="{{site.baseurl}}/images/posts/a.webp" alt="A &quot;big&quot; &lt;day&gt;">
+          </figure>
+        </div>
+        """)
     }
 
     @Test("Referenced images: the hero first, then markdown and HTML references, once each")

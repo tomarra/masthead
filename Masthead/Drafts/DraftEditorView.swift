@@ -3,7 +3,7 @@ import SiteKit
 import SwiftUI
 import SyncEngine
 
-/// A draft open for writing: Markdown mode beside the preview, the sync status above, the inspector at the side.
+/// A draft open for writing: Write or Markdown mode beside the preview, the sync status above, the inspector at the side.
 struct DraftEditorView: View {
     let library: Library
     let drafts: Drafts
@@ -17,6 +17,9 @@ struct DraftEditorView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @AppStorage(Preferences.editorFontSizeKey) private var fontSize = Preferences.defaultEditorFontSize
+    /// Write or Markdown, for every draft: switching is a way of working, not a property of one post.
+    @AppStorage("editorMode") private var editorMode: EditorMode = .write
+    @Environment(\.focusMode) private var focusMode
     @FocusState private var focusedField: DraftField?
     // Not @State: SwiftUI only installs a DynamicProperty's own @AppStorage and @State when it's a
     // direct property of the view, so wrapped in @State the toggle wrote the setting but never redrew.
@@ -45,10 +48,14 @@ struct DraftEditorView: View {
             } else {
                 MarkdownEditor(text: Binding(get: { drafts.draft(id)?.text ?? "" }, set: { drafts.setText($0, for: id) }),
                                fontSize: fontSize,
+                               mode: editorMode,
                                proxy: editorProxy,
                                flaggedWords: Set(drafts.statuses[id]?.spelling.map(\.issue.word) ?? []),
                                // Drop an image from Finder or paste a screenshot: it's converted like Add Image.
-                               imageIntake: images.intake(drafts: drafts, id: id))
+                               imageIntake: images.intake(drafts: drafts, id: id),
+                               pasteURL: takePastedLink,
+                               insertImage: { images.showsPhotoPicker = true },
+                               resolveImage: imageResolver())
             }
         }
         #if os(macOS)
@@ -60,7 +67,10 @@ struct DraftEditorView: View {
             // In a draft's own Mac window the usual "Draft PR #101 · synced" is the window's subtitle,
             // and the bar is for what needs attention. The main window's split view shows no detail
             // subtitle, so the bar stays there.
-            if !(Self.isMac && isOwnWindow) || status.needsAttention { status }
+            if !(Self.isMac && isOwnWindow) && !isFocused || status.needsAttention { status }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let focusMode, focusMode.isOn { ExitFocusButton(focus: focusMode) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(draft) }
         .navigationTitle(draft.layout == .micro ? "Note" : draft.title ?? "Untitled")
@@ -72,8 +82,17 @@ struct DraftEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar(id: "draft") { toolbar(draft) }
+        #if os(macOS)
+        .toolbarVisibility(isFocused ? .hidden : .automatic, for: .windowToolbar)
+        #else
+        .toolbarVisibility(isFocused ? .hidden : .automatic, for: .navigationBar)
+        #endif
         .focusedSceneValue(\.draftActions, actions(draft))
-        .focusedSceneValue(\.inspectorVisibility, inspector.binding(wide: sizeClass != .compact))
+        .focusedSceneValue(\.inspectorVisibility, inspectorShown)
+        .focusedSceneValue(\.editorMode, draft.isMerged ? nil : $editorMode)
+        .focusedSceneValue(\.focusMode, focusMode.map { focus in
+            Binding(get: { focus.isOn }, set: { on in withAnimation { focus.isOn = on } })
+        })
         // Publish… from a context menu or another window.
         .onChange(of: model.publishRequest, initial: true) { _, request in
             guard request == id else { return }
@@ -86,7 +105,7 @@ struct DraftEditorView: View {
             model.fixRequest = nil
             Task { @MainActor in editorProxy.select(word: request.word) }
         }
-        .inspector(isPresented: inspector.binding(wide: sizeClass != .compact)) {
+        .inspector(isPresented: inspectorShown) {
             DraftInspector(drafts: drafts, draft: draft, knownTags: library.index.tagCounts.map(\.tag), focus: $focusedField)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
                 #if os(macOS)
@@ -134,6 +153,35 @@ struct DraftEditorView: View {
         .onDisappear { Task { await drafts.sync(id) } }
     }
 
+    private var isFocused: Bool { focusMode?.isOn ?? false }
+
+    /// The inspector, hidden in focus mode without forgetting it was open.
+    private var inspectorShown: Binding<Bool> {
+        let shown = inspector.binding(wide: sizeClass != .compact)
+        return Binding(get: { !isFocused && shown.wrappedValue }, set: { if !isFocused { shown.wrappedValue = $0 } })
+    }
+
+    /// Write mode's image cards: the draft's own images from disk, the rest from the site.
+    private func imageResolver() -> (String) -> URL? {
+        let local = drafts.imageFiles(for: id)
+        return { name in
+            if let file = local[name] { return file }
+            if name.contains("://") { return URL(string: name) }
+            return Site.url.appending(path: PostImage.repoPath(name))
+        }
+    }
+
+    /// A web address pasted into a new link post's text becomes its link, and the page's title its
+    /// title when there's none yet. Anywhere else it pastes as usual.
+    private func takePastedLink(_ url: URL) -> Bool {
+        guard let current = drafts.draft(id), current.layout == .linkPost, var post = current.post,
+              (post.linkURL ?? "").trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        post.linkURL = url.absoluteString
+        drafts.setText(post.serialized(), for: id)
+        drafts.suggestTitle(for: url, in: id)
+        return true
+    }
+
     private func footer(_ draft: Draft) -> some View {
         let stats = ReadingStats(markdown: draft.body)
         return HStack {
@@ -164,6 +212,8 @@ struct DraftEditorView: View {
             openInNewWindow: isOwnWindow || !supportsMultipleWindows ? nil : { openWindow(id: AppScene.draft, value: id) },
             openPullRequest: draft.remote?.pullRequest.map { pr in { openURL(pr.url) } },
             addImage: draft.isMerged || images.isProcessing ? nil : { images.importsFile = true },
+            addImagePair: draft.isMerged || images.isProcessing ? nil : { images.startPair() },
+            editor: draft.isMerged ? nil : editorProxy,
             delete: { pendingDelete = [id] })
     }
 
@@ -171,6 +221,15 @@ struct DraftEditorView: View {
     /// there, since File has both; iPhone and iPad have no menu bar, so they show.
     private func toolbar(_ draft: Draft) -> some CustomizableToolbarContent {
         Group {
+            ToolbarItem(id: "editorMode") {
+                Picker("Editor", selection: $editorMode) {
+                    ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .disabled(draft.isMerged)
+                .help("Write shows the post styled; Markdown shows every character (⇧⌘M)")
+            }
             ToolbarItem(id: "addImage") {
                 AddImageMenu(images: images)
                     .disabled(draft.isMerged)
@@ -194,7 +253,7 @@ struct DraftEditorView: View {
                     .help("Delete this draft and close its draft PR")
             }
             ToolbarItem(id: "inspector") {
-                InspectorToggle(isPresented: inspector.binding(wide: sizeClass != .compact))
+                InspectorToggle(isPresented: inspectorShown)
             }
             ToolbarItem(id: "publish", placement: .primaryAction) {
                 publishButton(draft)

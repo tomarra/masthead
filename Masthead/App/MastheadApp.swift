@@ -49,6 +49,10 @@ struct MastheadApp: App {
             root
         }
         .commands { MastheadCommands(model: model) }
+        // Checks and deploys of published posts, while the app is in the background.
+        .backgroundTask(.appRefresh(PublishNotifier.refreshTaskID)) {
+            await model.refreshPublishingInBackground()
+        }
 
         // iPad: a draft in a window of its own, beside the main one.
         WindowGroup("Draft", id: AppScene.draft, for: Draft.ID.self) { $id in

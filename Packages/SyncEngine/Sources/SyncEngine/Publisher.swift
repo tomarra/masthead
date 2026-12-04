@@ -9,7 +9,7 @@ public protocol LiveCheck: Sendable {
 
 /// Everything the Publish screen shows about a draft's PR, read in one go.
 public struct PublishStatus: Hashable, Sendable {
-    public enum Stage: Hashable, Sendable {
+    public enum Stage: String, Hashable, Sendable {
         /// Still a draft PR; Publish hasn't been tapped.
         case drafting
         case checksRunning

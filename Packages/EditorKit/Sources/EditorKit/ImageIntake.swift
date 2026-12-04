@@ -30,7 +30,11 @@ public struct ImageIntake {
 /// The editor's text view: hands image drops and pastes to an `ImageIntake`; everything else is
 /// plain-text editing as usual.
 final class MarkdownNSTextView: NSTextView {
-    var imageIntake: ImageIntake?
+    var behavior = EditorBehavior()
+    var imageIntake: ImageIntake? {
+        get { behavior.imageIntake }
+        set { behavior.imageIntake = newValue }
+    }
     /// Where Paste reads from; tests use their own.
     var pasteSource: NSPasteboard = .general
 
@@ -74,13 +78,27 @@ final class MarkdownNSTextView: NSTextView {
             if !images.files.isEmpty { return imageIntake.files(images.files) }
             if !images.data.isEmpty { return imageIntake.data(images.data) }
         }
+        if isEditable, pasteWebAddress(pasteSource.string(forType: .string)) { return }
         super.paste(sender)
+    }
+
+    /// A web address: the app's first (a new link post's link), then a link around selected text.
+    private func pasteWebAddress(_ string: String?) -> Bool {
+        guard let string, let url = MarkdownFormatting.webURL(in: string) else { return false }
+        if behavior.pasteURL?(url) == true { return true }
+        guard let edit = TextEditing.linkEdit(pasting: string, over: selectedRange(), in: self.string as NSString) else { return false }
+        TextEditing.apply(edit, to: self)
+        return true
     }
 }
 #else
 /// The editor's text view: hands pasted images to an `ImageIntake`.
 final class MarkdownUITextView: UITextView {
-    var imageIntake: ImageIntake?
+    var behavior = EditorBehavior()
+    var imageIntake: ImageIntake? {
+        get { behavior.imageIntake }
+        set { behavior.imageIntake = newValue }
+    }
 
     private var pastedImages: [Data] {
         let board = UIPasteboard.general
@@ -99,6 +117,12 @@ final class MarkdownUITextView: UITextView {
         if let imageIntake, isEditable {
             let images = pastedImages
             if !images.isEmpty { return imageIntake.data(images) }
+        }
+        if isEditable, let string = UIPasteboard.general.string, let url = MarkdownFormatting.webURL(in: string) {
+            if behavior.pasteURL?(url) == true { return }
+            if let edit = TextEditing.linkEdit(pasting: string, over: selectedRange, in: textStorage.string as NSString) {
+                return TextEditing.apply(edit, to: self)
+            }
         }
         super.paste(sender)
     }
