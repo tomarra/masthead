@@ -174,6 +174,11 @@ public struct DraftStore: Sendable {
         try data.write(to: try imageURL(filename, for: id), options: .atomic)
     }
 
+    /// Renames an image's file beside the draft. `to` must be free.
+    public func renameImage(_ filename: String, to newName: String, for id: Draft.ID) throws {
+        try FileManager.default.moveItem(at: try imageURL(filename, for: id), to: try imageURL(newName, for: id))
+    }
+
     /// Where an image is on disk, for the preview. Nil when the draft doesn't have it.
     public func imageFileURL(_ filename: String, for id: Draft.ID) -> URL? {
         guard let url = try? imageURL(filename, for: id), FileManager.default.fileExists(atPath: url.path()) else { return nil }

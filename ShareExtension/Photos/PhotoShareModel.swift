@@ -1,6 +1,7 @@
 import CaptureKit
 import CoreGraphics
 import Foundation
+import MediaKit
 import Observation
 
 /// The Photos share sheet: converts the shared photos one at a time, then saves a capture for the app.
@@ -23,10 +24,14 @@ final class PhotoShareModel {
     var finish: (Bool) -> Void = { _ in }
 
     private let store: CaptureStore?
+    /// Settings › Images › Maximum size, as the app last shared it.
+    let maxLongEdge: Int
 
-    init(store: CaptureStore? = .shared(), draftList: DraftList? = .shared()) {
+    init(store: CaptureStore? = .shared(), draftList: DraftList? = .shared(),
+         settings: CaptureSettings = .read(from: CaptureSettings.sharedURL())) {
         self.store = store
         drafts = draftList?.read() ?? []
+        maxLongEdge = settings.imageMaxLongEdge.flatMap { $0 > 0 ? $0 : nil } ?? ImagePipeline.defaultMaxLongEdge
     }
 
     var isConverting: Bool { remaining > 0 }
@@ -46,7 +51,7 @@ final class PhotoShareModel {
         remaining = providers.count
         for provider in providers {
             do {
-                let processed = try await SharedPhotos.load(provider)
+                let processed = try await SharedPhotos.load(provider, maxLongEdge: maxLongEdge)
                 let filename = SharedPhotos.filename(suggested: provider.suggestedName, taken: Set(photos.map(\.filename)))
                 let photo = SharedPhoto(filename: filename, processed: processed)
                 thumbnails[photo.id] = SharedPhotos.thumbnail(of: photo.webP)

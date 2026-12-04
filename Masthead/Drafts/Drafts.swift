@@ -161,6 +161,28 @@ final class Drafts {
         return filename
     }
 
+    /// The site-style name stem for a new image in this draft, from its year, slug and the alt text.
+    func suggestedImageStem(for id: Draft.ID, alt: String) -> String {
+        guard let draft = draft(id) else { return "image" }
+        return PostImage.suggestedStem(year: draft.date.year, slug: draft.slug, alt: alt)
+    }
+
+    /// Gives an image that isn't in the text or on GitHub yet (one whose details sheet is open) a new
+    /// name from `stem`, kept free of the draft's other images. Returns the name it has now.
+    func renameImage(_ filename: String, toStem stem: String, in id: Draft.ID) throws -> String {
+        guard let draft = draft(id), draft.images.contains(filename), !draft.syncedImages.contains(filename),
+              !draft.referencedImages.contains(filename) else { return filename }
+        var others = draft
+        others.images.removeAll { $0 == filename }
+        let newName = others.newImageFilename(stem: stem)
+        guard newName != filename else { return filename }
+        try store.renameImage(filename, to: newName, for: id)
+        edit(id) { draft in
+            if let index = draft.images.firstIndex(of: filename) { draft.images[index] = newName }
+        }
+        return newName
+    }
+
     /// Forgets an image that was added but never used, such as when its details sheet is cancelled.
     func discardImage(_ filename: String, from id: Draft.ID) {
         guard let draft = draft(id), !draft.syncedImages.contains(filename),

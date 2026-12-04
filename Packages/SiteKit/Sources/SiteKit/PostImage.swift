@@ -114,6 +114,21 @@ public enum PostImage {
         return lines
     }
 
+    /// A file name stem in the site's style, `<year>_<Topic>_<Words>` (such as `2026_Happy_Valley_Swim`):
+    /// the post's year, two words of its slug (a leading year left out) and the first two words of the
+    /// alt text that say something.
+    public static func suggestedStem(year: Int, slug: String, alt: String) -> String {
+        let topic = Slug.words(in: slug).drop { $0 == String(year) }.prefix(2)
+        let words = Slug.words(in: alt).filter { !stopWords.contains($0.lowercased()) }.prefix(2)
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        return ([String(year)] + topic + words).joined(separator: "_")
+    }
+
+    private static let stopWords: Set<String> = [
+        "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or", "with", "before", "after", "from",
+        "by", "my", "our", "me", "i", "is", "was", "are", "it", "its", "this", "that", "his", "her", "their",
+    ]
+
     /// A filename for a new image: `<stem>.webp`, or `<stem>-2.webp` and so on when `taken` has it.
     /// The stem keeps letters, digits, dots, dashes and underscores; anything else becomes a dash.
     public static func filename(stem: String, taken: Set<String>) -> String {

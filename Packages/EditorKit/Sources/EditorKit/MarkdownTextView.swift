@@ -572,7 +572,8 @@ private struct TextViewRepresentable: UIViewRepresentable {
         view.smartQuotesType = .no
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
-        view.autocorrectionType = .no
+        // Autocorrect helps typing prose on a touch keyboard; in Markdown it would "fix" syntax and URLs.
+        view.autocorrectionType = Self.autocorrection(for: mode)
         view.dataDetectorTypes = []
         view.keyboardDismissMode = .interactive
         view.isFindInteractionEnabled = true
@@ -604,6 +605,11 @@ private struct TextViewRepresentable: UIViewRepresentable {
             coordinator.knownWords = behavior.knownWords
             KnownWords.apply(behavior.knownWords)
         }
+        if view.autocorrectionType != Self.autocorrection(for: mode) {
+            view.autocorrectionType = Self.autocorrection(for: mode)
+            // The keyboard picks the change up only when its input views reload.
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
         if coordinator.flagged != flagged || coordinator.fontSize != fontSize || coordinator.mode != mode {
             coordinator.flagged = flagged
             coordinator.fontSize = fontSize
@@ -623,6 +629,12 @@ private struct TextViewRepresentable: UIViewRepresentable {
         coordinator.restyle(view.textStorage, selection: selection)
         view.selectedRange = selection
         view.typingAttributes = coordinator.typingAttributes
+    }
+
+    /// On in Write mode, where the text is prose; off in Markdown mode. Smart quotes and dashes stay
+    /// off in both, so the site's straight quotes are never swapped.
+    static func autocorrection(for mode: EditorMode) -> UITextAutocorrectionType {
+        mode == .write ? .yes : .no
     }
 
     final class Coordinator: TextViewCoordinator, UITextViewDelegate {

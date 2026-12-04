@@ -1,3 +1,4 @@
+import CaptureKit
 import Foundation
 import Testing
 @testable import Masthead
@@ -22,6 +23,21 @@ struct PreferenceSyncTests {
         #expect(local.double(forKey: Preferences.editorFontSizeKey) == 18)
         #expect(cloud.values["previewPhoneWidth"] as? Bool == true)
         #expect(cloud.values["sidebar.expandsTags"] == nil)
+    }
+
+    @Test("The image size reaches the share extensions, and follows changes")
+    func sharesImageSizeWithExtensions() throws {
+        let local = defaults()
+        let center = NotificationCenter()
+        let url = URL.temporaryDirectory.appending(path: "settings-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let sync = PreferenceSync(defaults: local, cloud: FakeCloud([:]), center: center, extensionSettingsURL: url)
+        sync.start()
+        #expect(CaptureSettings.read(from: url).imageMaxLongEdge == nil, "not set: the default")
+
+        local.set(1600, forKey: Preferences.imageMaxLongEdgeKey)
+        center.post(name: UserDefaults.didChangeNotification, object: local)
+        #expect(CaptureSettings.read(from: url).imageMaxLongEdge == 1600)
     }
 
     @Test func changesFlowBothWaysWithoutEchoing() {

@@ -102,4 +102,15 @@ struct PostImageTests {
             #expect(PostImage.missingAlt(in: post.body).isEmpty, "\(file.lastPathComponent)")
         }
     }
+
+    @Test("Suggested names follow the site's <year>_<Topic>_<Words> style")
+    func suggestedStem() {
+        #expect(PostImage.suggestedStem(year: 2026, slug: "2026-Happy-Valley-70.3", alt: "The swim") == "2026_Happy_Valley_Swim")
+        #expect(PostImage.suggestedStem(year: 2026, slug: "2026-Happy-Valley-70.3", alt: "Climbing on the bike") == "2026_Happy_Valley_Climbing_Bike")
+        #expect(PostImage.suggestedStem(year: 2025, slug: "Chicago-Marathon-Race-Report", alt: "Kim before the race") == "2025_Chicago_Marathon_Kim_Race")
+        #expect(PostImage.suggestedStem(year: 2026, slug: "Notes", alt: "") == "2026_Notes")
+        // Whatever it suggests is a valid file name.
+        #expect(PostImage.filename(stem: PostImage.suggestedStem(year: 2026, slug: "Café-Day", alt: "Lattes & “art”"), taken: [])
+            == "2026_Cafe_Day_Lattes_Art.webp")
+    }
 }

@@ -247,6 +247,8 @@ struct ImageDetailsSheet: View {
     @State private var caption = ""
     @State private var isCover = false
     @State private var inserted = false
+    @State private var name = ImageName()
+    @State private var problem: String?
 
     var body: some View {
         #if os(macOS)
@@ -266,8 +268,9 @@ struct ImageDetailsSheet: View {
                     AltTextSuggestion(imageURL: image.fileURL, alt: $alt)
                     TextField("Caption", text: $caption, prompt: Text("Optional, shown under the image"), axis: .vertical)
                         .lineLimit(1...4)
+                    ImageNameField(name: $name)
                 } footer: {
-                    Text(image.filename).fontDesign(.monospaced)
+                    if let problem { Text(problem).foregroundStyle(.red) }
                 }
                 if drafts.draft(id)?.layout == .post {
                     Toggle("Use as the cover image", isOn: $isCover)
@@ -290,6 +293,8 @@ struct ImageDetailsSheet: View {
         .onDisappear {
             if !inserted { drafts.discardImage(image.filename, from: id) }
         }
+        .onAppear { name.follow(drafts.suggestedImageStem(for: id, alt: alt)) }
+        .onChange(of: alt) { _, alt in name.follow(drafts.suggestedImageStem(for: id, alt: alt)) }
         #endif
     }
 
@@ -303,8 +308,7 @@ struct ImageDetailsSheet: View {
                     Thumbnail(url: image.fileURL)
                         .frame(width: 200, height: 160)
                         .clipShape(.rect(cornerRadius: 6))
-                    Text(image.filename).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle).frame(width: 200)
+                    if let problem { Text(problem).font(.caption).foregroundStyle(.red).frame(width: 200) }
                 }
                 Form {
                     TextField("Alt text:", text: $alt, prompt: Text("Describe the image for screen readers"), axis: .vertical)
@@ -312,6 +316,7 @@ struct ImageDetailsSheet: View {
                     AltTextSuggestion(imageURL: image.fileURL, alt: $alt)
                     TextField("Caption:", text: $caption, prompt: Text("Optional, shown under the image"), axis: .vertical)
                         .lineLimit(1...3)
+                    ImageNameField(name: $name, label: "File name:")
                     if drafts.draft(id)?.layout == .post {
                         Toggle("Use as the cover image", isOn: $isCover)
                     }
@@ -331,17 +336,27 @@ struct ImageDetailsSheet: View {
         .onDisappear {
             if !inserted { drafts.discardImage(image.filename, from: id) }
         }
+        .onAppear { name.follow(drafts.suggestedImageStem(for: id, alt: alt)) }
+        .onChange(of: alt) { _, alt in name.follow(drafts.suggestedImageStem(for: id, alt: alt)) }
     }
     #endif
 
     private func insert() {
+        let filename: String
+        do {
+            let stem = name.stem.isEmpty ? drafts.suggestedImageStem(for: id, alt: alt) : name.stem
+            filename = try drafts.renameImage(image.filename, toStem: stem, in: id)
+        } catch {
+            problem = "Couldn't rename the image: \(error.localizedDescription)"
+            return
+        }
         inserted = true
-        let block = PostImage.markdown(filename: image.filename, alt: alt, caption: caption)
+        let block = PostImage.markdown(filename: filename, alt: alt, caption: caption)
         if !editor.insertBlock(block), let text = drafts.draft(id)?.text {
             drafts.setText(MarkdownEditorProxy.appendingBlock(block, to: text), for: id)
         }
         if isCover, let draft = drafts.draft(id), var post = draft.post {
-            post.image = image.filename
+            post.image = filename
             drafts.setText(post.serialized(), for: id)
         }
         dismiss()
@@ -409,6 +424,8 @@ struct ImagePairSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var alts = ["", ""]
     @State private var captions = ["", ""]
+    @State private var names = [ImageName(), ImageName()]
+    @State private var problem: String?
     @State private var inserted = false
 
     var body: some View {
@@ -423,10 +440,11 @@ struct ImagePairSheet: View {
                         AltTextSuggestion(imageURL: image.fileURL, alt: $alts[index])
                         TextField("Caption", text: $captions[index], prompt: Text("Optional, shown under the image"), axis: .vertical)
                             .lineLimit(1...3)
+                        ImageNameField(name: $names[index])
                     } header: {
                         Text(index == 0 ? "Left" : "Right")
                     } footer: {
-                        Text(image.filename).fontDesign(.monospaced)
+                        if index == pair.images.count - 1, let problem { Text(problem).foregroundStyle(.red) }
                     }
                 }
             }
@@ -450,18 +468,63 @@ struct ImagePairSheet: View {
         .onDisappear {
             if !inserted { for image in pair.images { drafts.discardImage(image.filename, from: id) } }
         }
+        .onAppear { for index in names.indices { names[index].follow(drafts.suggestedImageStem(for: id, alt: alts[index])) } }
+        .onChange(of: alts) { _, alts in
+            for index in names.indices { names[index].follow(drafts.suggestedImageStem(for: id, alt: alts[index])) }
+        }
     }
 
     private func insert() {
-        inserted = true
-        let items = pair.images.prefix(2).enumerated().map { index, image in
-            PostImage.PairItem(filename: image.filename, alt: alts[index], caption: captions[index])
+        var items: [PostImage.PairItem] = []
+        do {
+            for (index, image) in pair.images.prefix(2).enumerated() {
+                let stem = names[index].stem.isEmpty ? drafts.suggestedImageStem(for: id, alt: alts[index]) : names[index].stem
+                let filename = try drafts.renameImage(image.filename, toStem: stem, in: id)
+                items.append(PostImage.PairItem(filename: filename, alt: alts[index], caption: captions[index]))
+            }
+        } catch {
+            problem = "Couldn't rename an image: \(error.localizedDescription)"
+            return
         }
+        inserted = true
         let block = PostImage.pairMarkdown(items)
         if !editor.insertBlock(block), let text = drafts.draft(id)?.text {
             drafts.setText(MarkdownEditorProxy.appendingBlock(block, to: text), for: id)
         }
         dismiss()
+    }
+}
+
+/// An image's file name stem as the sheet shows it: the suggestion, following the alt text, until it's
+/// typed over.
+struct ImageName: Equatable {
+    var stem = ""
+    var isEdited = false
+
+    mutating func follow(_ suggestion: String) {
+        if !isEdited { stem = suggestion }
+    }
+}
+
+/// The editable file name, `.webp` after it. Typing stops it following the alt text; clearing it
+/// goes back to the suggestion.
+struct ImageNameField: View {
+    @Binding var name: ImageName
+    var label = "File name"
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack(spacing: 2) {
+                TextField(label, text: Binding(get: { name.stem }, set: { name.stem = $0; name.isEdited = !$0.isEmpty }))
+                    .labelsHidden()
+                    .fontDesign(.monospaced)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                Text(".webp").fontDesign(.monospaced).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

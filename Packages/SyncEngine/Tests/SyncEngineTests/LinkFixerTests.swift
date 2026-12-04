@@ -121,6 +121,31 @@ struct LinkFixerTests {
         #expect(fixed == [links[0].id, links[2].id])
     }
 
+    @Test("Fixes added later list themselves on the PR, and a newer report is closed by it too")
+    func laterFixesUpdateThePullRequest() async throws {
+        let (github, fixer) = setUp()
+        let links = try await fixer.report().links
+        let first = try await fixer.apply([LinkFix(link: links[0], action: .unlink)], to: nil, closing: [101])
+        let number = try #require(first.pullRequest?.number)
+        let second = try await fixer.apply([LinkFix(link: links[2], action: .unlink)], to: first, closing: [101, 102])
+        let body = try #require(github.body(ofPullRequest: number))
+        #expect(body.hasPrefix("Closes #102\nCloses #101\n"))
+        #expect(body.components(separatedBy: "Closes #101").count == 2, "not added twice")
+        #expect(body.contains(LinkFixer.describe(LinkFix(link: links[0], action: .unlink))))
+        #expect(body.hasSuffix(LinkFixer.describe(LinkFix(link: links[2], action: .unlink))))
+
+        // Nothing new: the description is left alone.
+        let updates = github.calls.filter { $0.hasPrefix("updatePullRequestBody") }.count
+        _ = try await fixer.apply([LinkFix(link: links[2], action: .unlink)], to: second, closing: [101, 102])
+        #expect(github.calls.filter { $0.hasPrefix("updatePullRequestBody") }.count == updates)
+    }
+
+    @Test("Closing keywords already in the description count, however they're written")
+    func existingClosingKeywords() {
+        #expect(LinkFixer.updatedPullRequestBody("fixes #7\nResolves #8", fixes: [], closing: [7, 8]) == nil)
+        #expect(LinkFixer.updatedPullRequestBody("", fixes: [], closing: [3]) == "Closes #3")
+    }
+
     @Test("Another device pushed to the branch: the edits are rebuilt on its head, keeping its change")
     func staleHead() async throws {
         let (github, fixer) = setUp()

@@ -1,3 +1,4 @@
+import CaptureKit
 import Foundation
 
 /// iCloud key-value storage, or a stand-in for tests.
@@ -24,7 +25,8 @@ final class PreferenceSync {
         "postSort",
     ]
 
-    static let shared = PreferenceSync(defaults: .standard, cloud: NSUbiquitousKeyValueStore.default)
+    static let shared = PreferenceSync(defaults: .standard, cloud: NSUbiquitousKeyValueStore.default,
+                                       extensionSettingsURL: CaptureSettings.sharedURL())
 
     private let defaults: UserDefaults
     private let cloud: any UbiquitousStore
@@ -33,10 +35,11 @@ final class PreferenceSync {
     /// Set while copying iCloud's values in, so those writes aren't sent straight back.
     private var applying = false
 
-    init(defaults: UserDefaults, cloud: any UbiquitousStore, center: NotificationCenter = .default) {
+    init(defaults: UserDefaults, cloud: any UbiquitousStore, center: NotificationCenter = .default, extensionSettingsURL: URL? = nil) {
         self.defaults = defaults
         self.cloud = cloud
         self.center = center
+        self.extensionSettingsURL = extensionSettingsURL
     }
 
     func start() {
@@ -44,14 +47,36 @@ final class PreferenceSync {
         cloud.synchronize()
         pull(Self.keys)
         push()
+        shareWithExtensions()
         observers.append(center.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
                                             object: cloud, queue: .main) { [weak self] note in
             let changed = note.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
             MainActor.assumeIsolated { self?.pull(changed ?? Self.keys) }
         })
         observers.append(center.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.push() }
+            MainActor.assumeIsolated {
+                self?.push()
+                self?.shareWithExtensions()
+            }
         })
+    }
+
+    /// Where the extensions read the settings they need; nil when not entitled to the App Group.
+    private let extensionSettingsURL: URL?
+    private var sharedSettings: CaptureSettings?
+
+    /// Copies what the share extensions need (the image size) to the App Group, when it changed.
+    func shareWithExtensions() {
+        guard let url = extensionSettingsURL else { return }
+        let stored = defaults.integer(forKey: Preferences.imageMaxLongEdgeKey)
+        let settings = CaptureSettings(imageMaxLongEdge: stored > 0 ? stored : nil)
+        guard settings != sharedSettings else { return }
+        do {
+            try settings.write(to: url)
+            sharedSettings = settings
+        } catch {
+            // The next change tries again.
+        }
     }
 
     /// iCloud → this device, for `keys` iCloud has a value for.

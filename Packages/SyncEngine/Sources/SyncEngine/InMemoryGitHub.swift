@@ -145,6 +145,16 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         }
     }
 
+    public func pullRequestBody(number: Int) async throws -> String? {
+        try record("pullRequestBody \(number)")
+        return lock.withLock { bodies[number] }
+    }
+
+    public func updatePullRequestBody(number: Int, body: String) async throws {
+        try record("updatePullRequestBody \(number)")
+        lock.withLock { bodies[number] = body }
+    }
+
     public func updatePullRequest(number: Int, title: String) async throws -> PullRequest {
         try record("updatePullRequest \(number) \(title)")
         return lock.withLock {
