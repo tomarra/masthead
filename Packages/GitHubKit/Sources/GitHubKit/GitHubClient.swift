@@ -75,6 +75,19 @@ public actor GitHubClient {
         return Tree(oid: object.oid, entries: entries)
     }
 
+    /// Binary preview bytes from an immutable Git blob, through the authenticated client.
+    public func binaryBlob(oid: String) async throws -> Foundation.Data {
+        guard Self.isObjectID(oid) else { throw GitHubError.unexpectedResponse("Invalid blob identifier") }
+        struct Response: Decodable { let encoding: String; let content: String; let size: Int }
+        let (body, _) = try await rest("GET", repoPath("/git/blobs/\(oid)"))
+        let blob = try decode(Response.self, body)
+        guard blob.encoding == "base64", blob.size <= 20_000_000,
+              let data = Foundation.Data(base64Encoded: blob.content, options: .ignoreUnknownCharacters), data.count == blob.size else {
+            throw GitHubError.unexpectedResponse("Unsupported binary blob")
+        }
+        return data
+    }
+
     /// One file's text at a ref. Returns nil if the path doesn't exist.
     public func blob(ref: String = "main", path: String) async throws -> Blob? {
         struct Data: Decodable {

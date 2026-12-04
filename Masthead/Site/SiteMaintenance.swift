@@ -23,12 +23,14 @@ final class SiteMaintenance {
 
     let chores: SiteChores?
     let source: (any PostSource)?
+    let remote: (any DraftRemote)?
 
     /// Site › Dictionary's word list.
     @ObservationIgnored private(set) lazy var dictionary = SiteDictionary(maintenance: self)
 
     /// `remote` nil: nothing to edit (no sign-in).
     init(remote: (any DraftRemote)?, now: @escaping @Sendable () -> Date = { .now }) {
+        self.remote = remote
         source = remote as? any PostSource
         chores = remote.map { SiteChores(remote: $0, now: now) }
     }
@@ -118,6 +120,19 @@ final class SiteMaintenance {
         }
         isWorking = false
         await refresh()
+    }
+
+    func applyAssets(additions: [FileAddition], deletions: [String], expectedHead: String) async -> Bool {
+        guard let chores, !isWorking else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let result = try await chores.applyAssets(additions: additions, deletions: deletions, expectedHead: expectedHead)
+            pullRequest = result.pullRequest
+            revision += 1
+            problem = nil
+            return true
+        } catch { problem = error.localizedDescription; return false }
     }
 
     static func describe(_ error: any Error) -> String {

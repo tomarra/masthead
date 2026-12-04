@@ -76,7 +76,7 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         # Add Image → Choose File reads the picked file.
-        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.files.user-selected.read-write: true
         # Gives the macOS build an app identifier, which the data-protection Keychain requires.
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.tomarra.masthead
