@@ -33,6 +33,8 @@ final class Drafts {
     private(set) var problem: String?
     /// Why a delete failed, for an alert.
     var deleteProblem: String?
+    private(set) var saveProblems: [Draft.ID: String] = [:]
+    let unreadableFiles: [String]
     /// The last checks, merge and deploy state read for each draft with a PR.
     private(set) var statuses: [Draft.ID: PublishStatus] = [:]
     /// Why the last status read or publishing action failed, for the Publish screen.
@@ -83,7 +85,9 @@ final class Drafts {
         self.idleDelay = idleDelay
         self.saveDelay = saveDelay
         self.now = now
-        drafts = store.loadAll()
+        let report = store.loadReport()
+        drafts = report.drafts
+        unreadableFiles = report.unreadableFiles
         writeDraftList()
     }
 
@@ -108,7 +112,7 @@ final class Drafts {
     func create(_ layout: PostLayout) -> Draft.ID {
         let draft = Draft.new(layout: layout, now: now())
         drafts.insert(draft, at: 0)
-        try? store.save(draft)
+        persist(draft)
         selection = draft.id
         return draft.id
     }
@@ -188,8 +192,7 @@ final class Drafts {
     private func replace(_ draft: Draft) {
         guard let index = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
         drafts[index] = draft
-        try? store.save(draft)
-        unsaved.remove(draft.id)
+        persist(draft)
     }
 
     // MARK: Saving
@@ -205,12 +208,44 @@ final class Drafts {
     }
 
     /// Writes any pending edits to disk now.
-    func flushSaves() {
-        for id in unsaved {
-            if let draft = draft(id) { try? store.save(draft) }
+    @discardableResult
+    private func persist(_ draft: Draft) -> Bool {
+        do {
+            try store.save(draft)
+            unsaved.remove(draft.id)
+            saveProblems[draft.id] = nil
+            return true
+        } catch {
+            unsaved.insert(draft.id)
+            saveProblems[draft.id] = error.localizedDescription
+            return false
         }
-        unsaved.removeAll()
+    }
+
+    func flushSaves() {
+        for id in Array(unsaved) {
+            if let draft = draft(id) { persist(draft) }
+        }
         writeDraftList()
+    }
+
+    func recoverCopy(_ revision: Draft) throws {
+        var copy = Draft.new(layout: revision.layout, now: now())
+        copy.text = revision.text
+        for name in revision.images {
+            if let file = store.imageFileURL(name, for: revision.id) {
+                try store.saveImage(Data(contentsOf: file), filename: name, for: copy.id)
+                copy.images.append(name)
+            }
+        }
+        try store.save(copy)
+        drafts.insert(copy, at: 0)
+        selection = copy.id
+    }
+
+    func restoreText(_ text: String, for id: Draft.ID) {
+        setText(text, for: id)
+        flushSaves()
     }
 
     // MARK: Sharing the list with the extensions
@@ -260,6 +295,7 @@ final class Drafts {
             resyncWanted.insert(id)
             return
         }
+        guard persist(snapshot) else { return }
         syncing.insert(id)
         let result = await syncer.sync(snapshot)
         syncing.remove(id)
@@ -311,7 +347,7 @@ final class Drafts {
             }
             for adopted in result.adopted where !drafts.contains(where: { $0.remote?.branch == adopted.remote?.branch }) {
                 drafts.append(adopted)
-                try? store.save(adopted)
+                persist(adopted)
             }
             drafts.sort { $0.updatedAt > $1.updatedAt }
             problem = nil
@@ -326,12 +362,14 @@ final class Drafts {
 
     func keepMine(_ id: Draft.ID) async {
         guard let draft = draft(id) else { return }
+        guard persist(draft) else { return }
         replace(DraftSyncer.keepMine(draft))
         await sync(id)
     }
 
     func useTheirs(_ id: Draft.ID) {
         guard let draft = draft(id) else { return }
+        guard persist(draft) else { return }
         replace(DraftSyncer.useTheirs(draft, now: now()))
     }
 
@@ -347,6 +385,7 @@ final class Drafts {
         guard let index = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
         drafts[index] = draft
         unsaved.remove(draft.id)
+        saveProblems[draft.id] = nil
         scheduleIdleSync(draft.id)
     }
 
@@ -361,7 +400,7 @@ final class Drafts {
         }
         let draft = Draft.editing(path: path, text: text, now: now())
         drafts.insert(draft, at: 0)
-        try? store.save(draft)
+        persist(draft)
         selection = draft.id
         return draft.id
     }

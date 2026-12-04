@@ -70,21 +70,66 @@ public struct DraftStore: Sendable {
         DraftStore(directory: URL.applicationSupportDirectory.appending(path: "Masthead/Drafts", directoryHint: .isDirectory))
     }
 
-    /// Every readable draft, most recently edited first. A file that won't decode is skipped, not deleted.
-    public func loadAll() -> [Draft] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path())) ?? []
-        let decoder = JSONDecoder()
-        return names.filter { $0.hasSuffix(".json") }.compactMap { name in
-            (try? Data(contentsOf: directory.appending(path: name))).flatMap { try? decoder.decode(Draft.self, from: $0) }
+    public struct LoadResult: Sendable {
+        public var drafts: [Draft]
+        public var unreadableFiles: [String]
+    }
+
+    public func loadReport() -> LoadResult {
+        guard FileManager.default.fileExists(atPath: directory.path()) else {
+            return LoadResult(drafts: [], unreadableFiles: [])
         }
-        .sorted { $0.updatedAt > $1.updatedAt }
+        do {
+            let names = try FileManager.default.contentsOfDirectory(atPath: directory.path())
+            var result = LoadResult(drafts: [], unreadableFiles: [])
+            for name in names.sorted() where name.hasSuffix(".json") {
+                do {
+                    let data = try Data(contentsOf: directory.appending(path: name))
+                    result.drafts.append(try JSONDecoder().decode(Draft.self, from: data))
+                } catch { result.unreadableFiles.append(name) }
+            }
+            result.drafts.sort { $0.updatedAt > $1.updatedAt }
+            return result
+        } catch {
+            return LoadResult(drafts: [], unreadableFiles: [directory.path()])
+        }
+    }
+
+    public func loadAll() -> [Draft] { loadReport().drafts }
+
+    /// Immutable snapshots, saved before replacing the current document. Keep the latest 50.
+    public func revisions(for id: Draft.ID) throws -> [Draft] {
+        let folder = historyDirectory(id)
+        guard FileManager.default.fileExists(atPath: folder.path()) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .compactMap { try? JSONDecoder().decode(Draft.self, from: Data(contentsOf: $0)) }
+    }
+
+    private func historyDirectory(_ id: Draft.ID) -> URL {
+        directory.appending(path: "History/\(id.uuidString)", directoryHint: .isDirectory)
     }
 
     public func save(_ draft: Draft) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(draft).write(to: url(for: draft.id), options: .atomic)
+        let current = url(for: draft.id)
+        if FileManager.default.fileExists(atPath: current.path()) {
+            let previous = try Data(contentsOf: current)
+            // Never overwrite a damaged original; surface the error and leave it recoverable.
+            let old = try JSONDecoder().decode(Draft.self, from: previous)
+            if old.text != draft.text || old.images != draft.images {
+                let folder = historyDirectory(draft.id)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let name = "\(Date().timeIntervalSince1970)-\(UUID().uuidString).json"
+                try previous.write(to: folder.appending(path: name), options: .atomic)
+                let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                    .sorted { $0.lastPathComponent > $1.lastPathComponent }
+                for file in files.dropFirst(50) { try FileManager.default.removeItem(at: file) }
+            }
+        }
+        try encoder.encode(draft).write(to: current, options: .atomic)
     }
 
     /// Deletes the draft and its images.
