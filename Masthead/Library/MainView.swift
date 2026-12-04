@@ -182,11 +182,13 @@ private struct SplitView: View {
 }
 
 struct SidebarView: View {
-    @Environment(Session.self) private var session
     @Environment(LinkHealth.self) private var linkHealth
     @Bindable var library: Library
     let drafts: Drafts
     @State private var showsAllTags = false
+    #if os(iOS)
+    @State private var showsSettings = false
+    #endif
     // Click a section's header (on the Mac, its chevron shows on hover) to fold it away; remembered.
     @AppStorage("sidebar.expandsFilter") private var expandsFilter = true
     @AppStorage("sidebar.expandsTags") private var expandsTags = true
@@ -244,15 +246,13 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .navigationTitle("Masthead")
         #if os(iOS)
-        // The Mac has this in Settings (⌘,).
         .toolbar {
             ToolbarItem {
-                Menu("Account", systemImage: "person.crop.circle") {
-                    Text("Signed in to \(Site.owner)/\(Site.repo)")
-                    Divider()
-                    Button("Sign Out", role: .destructive) { session.signOut() }
-                }
+                Button("Settings", systemImage: "gearshape") { showsSettings = true }
             }
+        }
+        .sheet(isPresented: $showsSettings) {
+            SettingsView()
         }
         #endif
     }

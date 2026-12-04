@@ -16,17 +16,36 @@ enum Preferences {
     }
 }
 
-#if os(macOS)
-/// Masthead › Settings… (⌘,): the account, the editor and images.
+/// Account, editor and image preferences on every platform.
 struct SettingsView: View {
+    #if os(iOS)
+    @Environment(\.dismiss) private var dismiss
+    #endif
+
     var body: some View {
+        #if os(macOS)
         TabView {
-            Tab("Account", systemImage: "person.crop.circle") { AccountSettings() }
-            Tab("Editor", systemImage: "character.cursor.ibeam") { EditorSettings() }
-            Tab("Images", systemImage: "photo") { ImageSettings() }
+            Tab("Account", systemImage: "person.crop.circle") { Form { AccountSettings() } }
+            Tab("Editor", systemImage: "character.cursor.ibeam") { Form { EditorSettings() } }
+            Tab("Images", systemImage: "photo") { Form { ImageSettings() } }
         }
         .frame(width: 460)
         .scenePadding()
+        #else
+        NavigationStack {
+            Form {
+                Section("Account") { AccountSettings() }
+                Section("Editor") { EditorSettings() }
+                Section("Images") { ImageSettings() }
+            }
+            .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        #endif
     }
 }
 
@@ -35,7 +54,7 @@ private struct AccountSettings: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Form {
+        Group {
             if model.isDemo {
                 Text("Demo mode: posts come from a folder and drafts sync to an in-memory GitHub.")
                     .foregroundStyle(.secondary)
@@ -56,18 +75,31 @@ private struct AccountSettings: View {
             if let warning = model.session.expiryWarning {
                 Text(warning).foregroundStyle(.orange)
             }
+            #if os(macOS)
             HStack {
-                Button("Manage Tokens on GitHub…") {
-                    openURL(URL(string: "https://github.com/settings/personal-access-tokens")!)
-                }
+                tokenButton
                 Spacer()
-                Button("Sign Out", role: .destructive) { model.session.signOut() }
+                signOutButton
             }
+            #else
+            tokenButton
+            signOutButton
+            #endif
         case .signedOut:
-            Text("Not signed in. Sign in from the main window.").foregroundStyle(.secondary)
+            Text("Not signed in. Sign in from the main screen.").foregroundStyle(.secondary)
         case .checking:
             ProgressView()
         }
+    }
+
+    private var tokenButton: some View {
+        Button("Manage Tokens on GitHub…") {
+            openURL(URL(string: "https://github.com/settings/personal-access-tokens")!)
+        }
+    }
+
+    private var signOutButton: some View {
+        Button("Sign Out", role: .destructive) { model.session.signOut() }
     }
 }
 
@@ -77,7 +109,7 @@ private struct EditorSettings: View {
     @AppStorage("previewPhoneWidth") private var phoneWidth = false
 
     var body: some View {
-        Form {
+        Group {
             Picker("Font size", selection: $fontSize) {
                 ForEach([12.0, 13, 14, 15, 16, 18, 20], id: \.self) { Text("\(Int($0)) pt").tag($0) }
             }
@@ -91,7 +123,7 @@ private struct ImageSettings: View {
     @AppStorage(Preferences.imageMaxLongEdgeKey) private var maxLongEdge = ImagePipeline.defaultMaxLongEdge
 
     var body: some View {
-        Form {
+        Group {
             Picker("Longest edge", selection: $maxLongEdge) {
                 ForEach([1600, 2000, 2400, 3200], id: \.self) { Text("\($0) px").tag($0) }
             }
@@ -102,4 +134,3 @@ private struct ImageSettings: View {
         }
     }
 }
-#endif
