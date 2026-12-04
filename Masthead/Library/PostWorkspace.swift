@@ -10,7 +10,7 @@ enum WorkspacePane: String, CaseIterable, Identifiable {
 }
 
 /// Markdown beside the preview when there's room, or one at a time with a picker. Shared by published
-/// posts and drafts; their toolbars add `PreviewToggles`.
+/// posts and drafts. A published post's toolbar adds `PreviewToggles`; drafts use View › Preview Beside Markdown.
 struct PostWorkspace<Editor: View>: View {
     let styles: SiteStyles
     /// The file's text, for the preview.

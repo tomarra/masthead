@@ -14,6 +14,8 @@ struct DraftInspector: View {
     /// Every tag the site already uses, most used first, for suggestions.
     let knownTags: [String]
     var focus: FocusState<DraftField?>.Binding
+    /// Fields a type change took out, per draft, so switching back puts them back.
+    @State private var stashedFields: [Draft.ID: [String: String]] = [:]
 
     var body: some View {
         Form {
@@ -168,7 +170,13 @@ struct DraftInspector: View {
     }
 
     private var layout: Binding<PostLayout> {
-        Binding(get: { draft.layout }, set: { value in update { $0.layout = value } })
+        Binding(get: { draft.layout }, set: { value in
+            let stash = stashedFields[draft.id] ?? [:]
+            update { post in
+                let removed = post.changeLayout(to: value, restoring: stash)
+                stashedFields[draft.id] = stash.merging(removed) { _, new in new }
+            }
+        })
     }
 
     private var slug: Binding<String> {

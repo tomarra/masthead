@@ -193,9 +193,6 @@ struct DraftEditorView: View {
                 Button("Delete Draft", systemImage: "trash", role: .destructive) { pendingDelete = [id] }
                     .help("Delete this draft and close its draft PR")
             }
-            ToolbarItem(id: "preview") {
-                PreviewToggles()
-            }
             ToolbarItem(id: "inspector") {
                 InspectorToggle(isPresented: inspector.binding(wide: sizeClass != .compact))
             }
