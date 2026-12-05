@@ -102,7 +102,8 @@ struct PostWorkspace<Editor: View>: View {
 
     private func render(_ input: PreviewInput) async {
         // Typing waits for a pause; a new post, theme or stylesheet shows right away.
-        if let rendered, rendered.text != input.text { try? await Task.sleep(for: .milliseconds(400)) }
+        // So does the first text after an empty one (a published post still loading).
+        if let rendered, !rendered.text.isEmpty, rendered.text != input.text { try? await Task.sleep(for: .milliseconds(400)) }
         guard !Task.isCancelled else { return }
         let html = await Task.detached(priority: .userInitiated) { input.document() }.value
         guard !Task.isCancelled else { return }
