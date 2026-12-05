@@ -138,6 +138,20 @@ struct PublishTests {
         #expect(published.publishing?.mergeWhenGreen == false)
     }
 
+    @Test("A PR GitHub still calls a draft counts as ready only just after Publish")
+    func staleReadyRecord() async throws {
+        let github = InMemoryGitHub()
+        var draft = await synced(github)
+        // Publish's record is a few seconds old: GitHub's REST read may lag, so trust the record.
+        draft.publishing = Draft.Publishing(requestedAt: Self.now - 5, mergeWhenGreen: false)
+        #expect(try await publisher(github).status(of: draft)?.isReadyForReview == true)
+        // An old record on a PR that's still a draft (an earlier Publish failed): believe GitHub.
+        draft.publishing = Draft.Publishing(requestedAt: Self.now - 3600, mergeWhenGreen: false)
+        let status = try #require(try await publisher(github).status(of: draft))
+        #expect(!status.isReadyForReview)
+        #expect(status.stage == .drafting)
+    }
+
     @Test("A deploy cancelled by a newer push counts as deployed once a later deploy succeeds")
     func supersededDeploy() async throws {
         let github = InMemoryGitHub()

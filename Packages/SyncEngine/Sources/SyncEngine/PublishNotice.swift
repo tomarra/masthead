@@ -34,4 +34,17 @@ public enum PublishNotice: String, Sendable, Equatable, CaseIterable {
         default: true
         }
     }
+
+    /// How long after a merge the deploy is still checked on. Long enough to see a deploy rerun from
+    /// Activity land; after that a failed or missing deploy stops being polled for good.
+    public static let deployWatchWindow: TimeInterval = 6 * 60 * 60
+
+    /// Like `isInFlight(_:)` for a whole status: a merged post stops being in flight once its merge is
+    /// `deployWatchWindow` old, whatever its deploy did. Nil (never read) is in flight, so it's read once.
+    public static func isInFlight(_ status: PublishStatus?, now: Date) -> Bool {
+        guard let status else { return true }
+        guard isInFlight(status.stage) else { return false }
+        if let mergedAt = status.pullRequest.mergedAt, now.timeIntervalSince(mergedAt) >= deployWatchWindow { return false }
+        return true
+    }
 }

@@ -257,6 +257,8 @@ public struct DraftSyncer: Sendable {
         public var removed: [Draft.ID: Removal] = [:]
         /// Draft PRs opened on another device that this one hadn't seen.
         public var adopted: [Draft] = []
+        /// Why a PR couldn't be read, one per PR skipped; the rest of the refresh still applies.
+        public var failures: [String] = []
     }
 
     /// Compares local drafts with the open `post/` PRs on GitHub.
@@ -271,59 +273,87 @@ public struct DraftSyncer: Sendable {
 
         for draft in drafts {
             guard let state = draft.remote else { continue }
-            if let pr = byBranch[state.branch] {
-                var updated = draft
-                if state.pullRequest?.number != pr.number || state.pullRequest?.title != pr.title {
-                    updated.remote?.pullRequest = .init(pr)
-                }
-                if pr.headSHA != state.headOid, !draft.isDirty, draft.conflict == nil {
-                    let files = try await branchFiles(state, head: pr.headSHA, pullRequest: pr.number)
-                    if let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text {
-                        updated.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? draft.syncedImages)
-                        updated.updatedAt = now()
-                    }
-                }
-                if updated != draft { result.updated.append(updated) }
-            } else if let number = state.pullRequest?.number {
-                let pr = try await remote.pullRequest(number: number)
-                switch pr.state {
-                case .open:
-                    continue  // retargeted away from main; leave it be
-                case .merged:
-                    result.removed[draft.id] = .merged
-                case .closed where draft.isDirty:
-                    var local = draft
-                    local.remote = nil
-                    local.syncedText = nil
-                    local.syncedAt = nil
-                    local.conflict = nil
-                    // Those images were on the closed branch; the next one starts from main without them.
-                    local.syncedImages = []
-                    local.publishing = nil
-                    result.updated.append(local)
-                case .closed:
-                    result.removed[draft.id] = .closed
-                }
+            do {
+                try await reconcile(draft, state: state, open: byBranch[state.branch], into: &result)
+            } catch where Self.isAboutOnePullRequest(error) {
+                result.failures.append("\(state.pullRequest.map { "#\($0.number)" } ?? state.branch): \(Self.describe(error))")
             }
         }
 
         let known = Set(drafts.compactMap(\.remote?.branch))
         for pr in open where !known.contains(pr.headRef) {
-            let state = Draft.Remote(branch: pr.headRef, headOid: pr.headSHA, pullRequest: .init(pr))
-            guard let files = try? await branchFiles(state, head: pr.headSHA, pullRequest: pr.number),
-                  let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text
-            else { continue }
-            var draft = Draft(text: text, createdAt: now(), remote: state)
-            if pr.headRef.hasPrefix("edit/") {
-                // The published version is the one on main.
-                let published = try await remote.blob(ref: base, path: files.post)?.text ?? text
-                draft.editing = Draft.Origin(path: files.post, text: published)
+            do {
+                if let draft = try await adopt(pr) { result.adopted.append(draft) }
+            } catch where Self.isAboutOnePullRequest(error) {
+                result.failures.append("#\(pr.number): \(Self.describe(error))")
             }
-            draft.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? [])
-            draft.syncedAt = now()
-            result.adopted.append(draft)
         }
         return result
+    }
+
+    /// A failure reading one PR, which the refresh skips. Being offline, rate limited or refused would
+    /// fail every PR the same way, so those end the refresh instead.
+    static func isAboutOnePullRequest(_ error: any Error) -> Bool {
+        switch error {
+        case GitHubError.notFound, GitHubError.unexpectedResponse, GitHubError.http, GitHubError.graphQL: true
+        default: false
+        }
+    }
+
+    /// One local draft against its PR: `pr` when it's open against `base`, else looked up by number.
+    private func reconcile(_ draft: Draft, state: Draft.Remote, open pr: PullRequest?, into result: inout Reconciliation) async throws {
+        if let pr {
+            var updated = draft
+            if state.pullRequest?.number != pr.number || state.pullRequest?.title != pr.title {
+                updated.remote?.pullRequest = .init(pr)
+            }
+            if pr.headSHA != state.headOid, !draft.isDirty, draft.conflict == nil {
+                let files = try await branchFiles(state, head: pr.headSHA, pullRequest: pr.number)
+                if let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text {
+                    updated.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? draft.syncedImages)
+                    updated.updatedAt = now()
+                }
+            }
+            if updated != draft { result.updated.append(updated) }
+        } else if let number = state.pullRequest?.number {
+            let pr = try await remote.pullRequest(number: number)
+            switch pr.state {
+            case .open:
+                return  // retargeted away from main; leave it be
+            case .merged:
+                result.removed[draft.id] = .merged
+            case .closed where draft.isDirty:
+                var local = draft
+                local.remote = nil
+                local.syncedText = nil
+                local.syncedAt = nil
+                local.conflict = nil
+                // Those images were on the closed branch; the next one starts from main without them.
+                local.syncedImages = []
+                local.publishing = nil
+                result.updated.append(local)
+            case .closed:
+                result.removed[draft.id] = .closed
+            }
+        }
+    }
+
+    /// A draft for a PR opened on another device, or nil when its branch has no post file.
+    private func adopt(_ pr: PullRequest) async throws -> Draft? {
+        let state = Draft.Remote(branch: pr.headRef, headOid: pr.headSHA, pullRequest: .init(pr))
+        // No post file on the branch (only images so far, say): nothing to adopt yet.
+        guard let files = try? await branchFiles(state, head: pr.headSHA, pullRequest: pr.number),
+              let text = try await remote.blob(ref: pr.headSHA, path: files.post)?.text
+        else { return nil }
+        var draft = Draft(text: text, createdAt: now(), remote: state)
+        if pr.headRef.hasPrefix("edit/") {
+            // The published version is the one on main.
+            let published = try await remote.blob(ref: base, path: files.post)?.text ?? text
+            draft.editing = Draft.Origin(path: files.post, text: published)
+        }
+        draft.adopt(text: text, headOid: pr.headSHA, path: files.post, images: files.images ?? [])
+        draft.syncedAt = now()
+        return draft
     }
 
     /// Branches the app makes for posts: new ones and edits.
