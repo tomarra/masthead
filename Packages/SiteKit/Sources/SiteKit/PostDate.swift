@@ -10,6 +10,12 @@ public struct PostDate: Hashable, Comparable, Codable, Sendable, CustomStringCon
     /// The site's timezone. Publish stamps "today" here.
     public static let siteTimeZone = TimeZone(identifier: "America/Chicago")!
 
+    /// The timezone Jekyll builds the site in: `_config.yml`'s `timezone:`, or the Pages runner's UTC
+    /// when it sets none (it doesn't today). Jekyll moves a front-matter time with an offset into this
+    /// zone before taking the URL's day, so `20:32:00 -0600` on Dec 3 is built as `/12/04/` in UTC.
+    /// A fixture test fails if the site's `timezone:` stops matching this.
+    public static let buildTimeZone = TimeZone(identifier: "UTC")!
+
     public init(year: Int, month: Int, day: Int) {
         self.year = year
         self.month = month
@@ -35,9 +41,25 @@ public struct PostDate: Hashable, Comparable, Codable, Sendable, CustomStringCon
         return PostDate(year: c.year!, month: c.month!, day: c.day!)
     }
 
-    /// The date and time it is now in the site's timezone, as Publish stamps them.
+    /// The date and time it is now in the site's timezone, as Publish stamps them. The time carries
+    /// no offset: Jekyll reads it in its build timezone and keeps the day, so the URL always matches
+    /// the filename. With an offset, an evening post would go live under the next day's URL whenever
+    /// the build timezone (`buildTimeZone`) isn't the site's.
     public static func stamp(now: Date = .now, in timeZone: TimeZone = siteTimeZone) -> (date: PostDate, time: PostTime) {
-        (today(now: now, in: timeZone), PostTime(now: now, in: timeZone))
+        let time = PostTime(now: now, in: timeZone)
+        return (today(now: now, in: timeZone), PostTime(hour: time.hour, minute: time.minute, second: time.second))
+    }
+
+    /// The day Jekyll builds for this date and time: a time with an offset is moved into
+    /// `buildTimeZone` first; a time without one, or no time, keeps the written day.
+    public func builtDay(time: PostTime?, in buildTimeZone: TimeZone = PostDate.buildTimeZone) -> PostDate {
+        guard let time, let offset = time.utcOffset, let zone = TimeZone(secondsFromGMT: offset) else { return self }
+        var written = Calendar(identifier: .gregorian)
+        written.timeZone = zone
+        let components = DateComponents(year: year, month: month, day: day,
+                                        hour: time.hour, minute: time.minute, second: time.second)
+        guard let instant = written.date(from: components) else { return self }
+        return PostDate.today(now: instant, in: buildTimeZone)
     }
 
     /// `YYYY-MM-DD`, zero-padded.

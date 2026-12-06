@@ -120,6 +120,26 @@ extension InsertBlockTests {
     }
 }
 
+@Suite("Write mode's hidden front matter")
+struct HiddenFrontMatterTests {
+    @Test("Typing can't change the front matter: a Backspace at the body's start is refused")
+    func typingStaysInBody() {
+        let text = "---\nlayout: post\n---\nFirst paragraph.\n" as NSString
+        let body = MarkdownEditorProxy.bodyStart(in: text)
+        #expect(!MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: body - 1, length: 1), of: text))
+        #expect(!MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: 4, length: 6), of: text))
+        #expect(MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: body, length: 0), of: text))
+        #expect(MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: body, length: 5), of: text))
+        // Closed front matter with no body yet, and none at all.
+        let empty = "---\nlayout: post\n---\n" as NSString
+        #expect(MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: empty.length, length: 0), of: empty))
+        #expect(!MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: empty.length - 1, length: 1), of: empty))
+        #expect(MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: 0, length: 1), of: "Plain text"))
+        // Unclosed front matter isn't hidden, so it can be fixed.
+        #expect(MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: 4, length: 1), of: "---\nlayout: post\nBody"))
+    }
+}
+
 @Suite("cspell's words in the editor")
 struct FlaggedWordTests {
     @Test("Only whole words are flagged, every occurrence")
@@ -127,6 +147,23 @@ struct FlaggedWordTests {
         let text = "Nittany Lion, past Nittany's shrine; not UnNittany or Nittanyville." as NSString
         let ranges = MarkdownStyler.wordRanges(of: "Nittany", in: text)
         #expect(ranges.map(\.location) == [0, 19])
+    }
+
+    @Test("Change to edits only prose: never front matter, destinations, code or URLs")
+    func proseOnly() {
+        let text = """
+        ---
+        layout: link_post
+        link_url: https://nytimes.com/a
+        image: nytimes-cover.webp
+        ---
+
+        The nytimes piece, [nytimes](https://nytimes.com/b), `nytimes`, www.nytimes.com and ![nytimes](/images/posts/nytimes.webp).
+        """ as NSString
+        let ranges = MarkdownStyler.proseWordRanges(of: "nytimes", in: text)
+        let words = ranges.map { text.substring(with: NSRange(location: $0.location - 4, length: $0.length + 4)) }
+        // The prose word, the link's text and the image's alt text.
+        #expect(words == ["The nytimes", "e, [nytimes", "d ![nytimes"])
     }
 
     @Test("Flagged words get an underline; others don't")

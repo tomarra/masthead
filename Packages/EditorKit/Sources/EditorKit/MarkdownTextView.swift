@@ -185,6 +185,15 @@ public final class MarkdownEditorProxy {
         return selection.location < bodyStart(in: text) ? end : selection
     }
 
+    /// Whether typing may change `range` while Write mode hides the front matter: only in the body. A
+    /// Backspace at the start of the body would otherwise delete the newline after the closing `---`
+    /// and break the file. Unclosed front matter isn't hidden, so anything goes there.
+    nonisolated static func isTypingAllowed(in range: NSRange, of text: NSString) -> Bool {
+        let body = bodyStart(in: text)
+        guard body < text.length || text.hasSuffix("\n---\n") else { return true }
+        return range.location >= body
+    }
+
     /// Where the body begins: after the closing `---` line, 0 without front matter, the end when unclosed.
     nonisolated static func bodyStart(in text: NSString) -> Int {
         guard text.hasPrefix("---\n") else { return 0 }
@@ -255,6 +264,32 @@ extension MarkdownStyler {
             search = NSRange(location: next, length: text.length - next)
         }
         return ranges
+    }
+
+    /// `wordRanges` limited to the words a reader sees: in the body, and not in a link or image
+    /// destination, code, HTML, Liquid or a bare URL. Spelling's "Change to" edits only these, so a
+    /// flagged word that's also in `link_url`, an image filename or a domain stays as it is.
+    public static func proseWordRanges(of word: String, in text: NSString) -> [NSRange] {
+        let bodyStart = MarkdownEditorProxy.bodyStart(in: text)
+        let excluded: Set<MarkdownHighlighter.Kind> = [.frontMatter, .linkDestination, .code, .codeBlock, .html, .liquid]
+        let blocked = MarkdownHighlighter.tokens(in: text as String).filter { excluded.contains($0.kind) }.map(\.range)
+        return wordRanges(of: word, in: text).filter { range in
+            range.location >= bodyStart
+                && !blocked.contains { NSIntersectionRange($0, range).length > 0 }
+                && !isInBareURL(range, in: text)
+        }
+    }
+
+    /// Inside a run of text that looks like a URL or domain (`https://…`, `www.…`), up to spaces or
+    /// the brackets and quotes around one.
+    private static func isInBareURL(_ range: NSRange, in text: NSString) -> Bool {
+        let spaces = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "()[]<>\"'`"))
+        var start = range.location
+        while start > 0, let c = UnicodeScalar(text.character(at: start - 1)), !spaces.contains(c) { start -= 1 }
+        var end = NSMaxRange(range)
+        while end < text.length, let c = UnicodeScalar(text.character(at: end)), !spaces.contains(c) { end += 1 }
+        let chunk = text.substring(with: NSRange(location: start, length: end - start)).lowercased()
+        return chunk.contains("://") || chunk.contains("www.")
     }
 }
 
@@ -399,6 +434,14 @@ class TextViewCoordinator: NSObject {
         return WriteStyler.activeBlock(for: selection, in: text) != activeBlock
     }
 
+    /// Write mode hides the front matter, so typing never changes it. The inspector's edits (applied
+    /// as outside edits), undo and redo still can.
+    func allowsChange(in range: NSRange, of text: NSString, undoManager: UndoManager?) -> Bool {
+        guard mode == .write, !isApplyingOutsideEdit,
+              undoManager?.isUndoing != true, undoManager?.isRedoing != true else { return true }
+        return MarkdownEditorProxy.isTypingAllowed(in: range, of: text)
+    }
+
     /// Write mode hides the front matter, so the cursor never goes into it.
     func allowedSelection(_ selection: NSRange, in text: NSString) -> NSRange {
         guard mode == .write else { return selection }
@@ -535,6 +578,10 @@ private struct TextViewRepresentable: NSViewRepresentable {
             onChange?(textView.string)
         }
 
+        func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            allowsChange(in: range, of: textView.string as NSString, undoManager: textView.undoManager)
+        }
+
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange,
                       toCharacterRange new: NSRange) -> NSRange {
             allowedSelection(new, in: textView.string as NSString)
@@ -638,6 +685,10 @@ private struct TextViewRepresentable: UIViewRepresentable {
     }
 
     final class Coordinator: TextViewCoordinator, UITextViewDelegate {
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText: String) -> Bool {
+            allowsChange(in: range, of: view.textStorage.string as NSString, undoManager: view.undoManager)
+        }
+
         func textViewDidChange(_ view: UITextView) {
             guard !isApplyingOutsideEdit else { return }
             if view.markedTextRange == nil {

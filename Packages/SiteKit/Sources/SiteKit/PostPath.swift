@@ -47,10 +47,11 @@ public struct PostPath: Hashable, Sendable {
 }
 
 public extension Post {
-    /// The permalink Jekyll builds: the front-matter date wins over the filename's date.
-    func permalink(filename: String) -> String? {
+    /// The permalink Jekyll builds: the front-matter date wins over the filename's date, moved into
+    /// the build timezone when its time carries an offset.
+    func permalink(filename: String, buildTimeZone: TimeZone = PostDate.buildTimeZone) -> String? {
         guard var path = PostPath(path: filename) else { return nil }
-        if let date { path.date = date }
+        if let date { path.date = date.builtDay(time: time, in: buildTimeZone) }
         return path.permalink
     }
 }

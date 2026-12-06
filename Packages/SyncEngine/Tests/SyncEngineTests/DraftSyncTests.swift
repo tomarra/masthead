@@ -282,6 +282,31 @@ struct DraftSyncTests {
         #expect(kept.text == closedWithEdits.text)
     }
 
+    @Test("A PR merged elsewhere keeps unsynced edits as an edit of the published post")
+    func mergedWithEdits() async throws {
+        let github = InMemoryGitHub()
+        var draft = await syncer(github).sync(draft(title: "Merged"))
+        let syncedText = draft.text
+        let path = try #require(draft.remote?.path)
+        draft.text += "Typed offline.\n"
+        github.setState(draft.remote!.pullRequest!.number, .merged)
+
+        let result = try await syncer(github).reconcile([draft])
+        #expect(result.removed.isEmpty)
+        let edit = try #require(result.updated.first)
+        #expect(edit.id == draft.id)
+        #expect(edit.text == draft.text)
+        #expect(edit.remote == nil && edit.publishing == nil)
+        #expect(edit.editing == Draft.Origin(path: path, text: syncedText))
+        #expect(edit.isDirty)
+        #expect(edit.path.repoPath == path)
+
+        // One published from here keeps its record; the app moves its edits out when it sees the merge.
+        var published = draft
+        published.publishing = Draft.Publishing(requestedAt: Self.now, mergeWhenGreen: true)
+        #expect(try await syncer(github).reconcile([published]).removed == [published.id: .merged])
+    }
+
     @Test("A new post never replaces a published post that has the same file")
     func publishedFileIsNotReplaced() async {
         let path = "_posts/\(Self.today)-Hello.md"

@@ -66,6 +66,8 @@ final class Drafts {
     private var saveTask: Task<Void, Never>?
     /// Edits that arrived while that draft was syncing, so it syncs again when done.
     private var resyncWanted: Set<Draft.ID> = []
+    /// The sync running for each draft, so a publishing step or a delete can wait for it.
+    private var syncTasks: [Draft.ID: Task<Void, Never>] = [:]
 
     init(
         store: DraftStore = .standard(),
@@ -312,23 +314,49 @@ final class Drafts {
 
     /// Commits the draft if it has anything new, and makes sure its draft PR exists.
     func sync(_ id: Draft.ID) async {
-        guard let syncer, let snapshot = draft(id), !snapshot.isMerged else { return }
+        guard canSync, let snapshot = draft(id), !snapshot.isMerged else { return }
         idleTasks[id]?.cancel()
         idleTasks[id] = nil
         // A publishing step syncs the draft itself: two syncs at once would both commit on the same head.
-        guard !syncing.contains(id), !publishing.contains(id) else {
+        guard syncTasks[id] == nil, !publishing.contains(id) else {
             resyncWanted.insert(id)
             return
         }
-        guard persist(snapshot) else { return }
-        syncing.insert(id)
-        let result = await syncer.sync(snapshot)
-        syncing.remove(id)
-        // Keep whatever was typed while the sync ran.
-        if let current = draft(id) { replace(current.merging(syncResult: result)) }
+        await runSync(id)
         if resyncWanted.remove(id) != nil, draft(id)?.isDirty == true {
             await sync(id)
         }
+    }
+
+    /// One sync of the draft as it is now, recorded in `syncTasks` while it runs.
+    private func runSync(_ id: Draft.ID) async {
+        guard let syncer, var snapshot = draft(id), !snapshot.isMerged else { return }
+        idleTasks[id]?.cancel()
+        idleTasks[id] = nil
+        // Merge when green may have merged the PR since the last status read: committing now would
+        // land on a branch that's already merged, and the edits would never reach the site.
+        if snapshot.publishing?.mergeWhenGreen == true {
+            await refreshStatus(id)
+            guard let current = draft(id), !current.isMerged else { return }
+            snapshot = current
+        }
+        guard persist(snapshot) else { return }
+        let task = Task { [weak self] in
+            let result = await syncer.sync(snapshot)
+            guard let self else { return }
+            if let current = draft(id) {
+                // Keep whatever was typed while the sync ran.
+                replace(current.merging(syncResult: result))
+            } else if result.remote != nil, snapshot.remote == nil {
+                // Deleted while its first sync made the branch and PR: close them too.
+                try? await syncer.discard(result)
+            }
+        }
+        syncTasks[id] = task
+        syncing.insert(id)
+        await task.value
+        syncTasks[id] = nil
+        syncing.remove(id)
     }
 
     /// Syncs every draft with unsynced edits, such as when the app goes to the background.
@@ -367,15 +395,20 @@ final class Drafts {
         let before = drafts
         do {
             let result = try await syncer.reconcile(before)
+            // Only drafts nothing touched while the refresh ran: typing, a sync landing or an image
+            // added would otherwise be rolled back to the snapshot. The next refresh tries them again.
+            func untouched(_ id: Draft.ID) -> Draft? {
+                guard let current = draft(id), current == before.first(where: { $0.id == id }) else { return nil }
+                return current
+            }
             for (id, removal) in result.removed {
-                // Only if nothing was typed since the refresh started.
-                guard let current = draft(id), current.text == before.first(where: { $0.id == id })?.text else { continue }
+                guard let current = untouched(id) else { continue }
                 // A post published from here stays until its deploy is seen and it's dismissed.
                 if removal == .merged, current.publishing != nil { continue }
                 remove(id)
             }
             for updated in result.updated {
-                guard let current = draft(updated.id), current.text == before.first(where: { $0.id == updated.id })?.text else { continue }
+                guard let current = untouched(updated.id) else { continue }
                 replace(updated, keepingRevision: updated.text != current.text)
             }
             for adopted in result.adopted where !drafts.contains(where: { $0.remote?.branch == adopted.remote?.branch }) {
@@ -451,13 +484,37 @@ final class Drafts {
             statuses[id] = status
             publishProblems[id] = nil
             if let current = self.draft(id) {
-                let noted = Publisher.noteMerge(status, on: current)
-                if noted != current { replace(noted) }
+                var noted = Publisher.noteMerge(status, on: current)
+                if noted.isMerged, !current.isMerged, let edit = current.editAfterMerge(now: now()) {
+                    // Typed after the last sync, which the merge didn't take: keep it as an edit of
+                    // the published post, and leave this draft as what went live.
+                    moveToNewDraft(edit)
+                    noted.text = noted.syncedText ?? noted.text
+                    noted.images.removeAll { !noted.syncedImages.contains($0) }
+                    replace(noted, keepingRevision: true)
+                } else if noted != current {
+                    replace(noted)
+                }
                 onStatus?(noted, status)
             }
         } catch {
             publishProblems[id] = Session.describe(error)
         }
+    }
+
+    /// Saves `edit` (a draft's edits after its merge) as a new draft with its own images.
+    private func moveToNewDraft(_ edit: Draft) {
+        guard let origin = edit.editing else { return }
+        var copy = Draft.editing(path: origin.path, text: origin.text, now: now())
+        copy.text = edit.text
+        for name in edit.images {
+            guard let file = store.imageFileURL(name, for: edit.id), let data = try? Data(contentsOf: file),
+                  (try? store.saveImage(data, filename: name, for: copy.id)) != nil else { continue }
+            copy.images.append(name)
+        }
+        drafts.insert(copy, at: 0)
+        persist(copy)
+        scheduleIdleSync(copy.id)
     }
 
     /// Drafts published from here that haven't gone live (or been closed) yet.
@@ -510,18 +567,32 @@ final class Drafts {
 
     /// Runs one publishing step on the latest copy of the draft, keeping text typed meanwhile, then rereads the status.
     private func act(_ id: Draft.ID, _ step: (Publisher, Draft) async -> Draft) async {
+        // Claimed before the first await, so a second tap (or another step) can't start alongside.
         guard let publisher, !publishing.contains(id) else { return }
-        flushSaves()
-        // Commit pending typing first so the step works on what's on screen.
-        await sync(id)
-        guard let snapshot = draft(id) else { return }
         publishing.insert(id)
+        flushSaves()
+        // Commit pending typing first so the step works on what's on screen: wait for a sync already
+        // running, then sync what's left.
+        await syncTasks[id]?.value
+        await runSync(id)
+        guard let snapshot = draft(id), !snapshot.isMerged else {
+            publishing.remove(id)
+            return
+        }
         let result = await step(publisher, snapshot)
         publishing.remove(id)
         if let current = draft(id) {
             var merged = current.merging(syncResult: result)
-            // Publish may stamp the date: take its text when nothing was typed meanwhile.
-            if current.text == snapshot.text { merged.text = result.text }
+            if current.text == snapshot.text {
+                // Publish may stamp the date: take its text when nothing was typed meanwhile.
+                merged.text = result.text
+            } else if let stamped = result.post, stamped.date != snapshot.post?.date || stamped.time != snapshot.post?.time,
+                      var post = current.post {
+                // Typed meanwhile: keep that, with the date Publish stamped, or the next sync would undo it.
+                post.date = stamped.date
+                post.time = stamped.time
+                merged.text = post.serialized()
+            }
             replace(merged, keepingRevision: merged.text != current.text)
         }
         publishProblems[id] = result.syncError
@@ -541,10 +612,16 @@ final class Drafts {
 
     /// Deletes the draft, closing its PR and deleting its branch first so it doesn't come back.
     func delete(_ id: Draft.ID) async {
-        guard let draft = draft(id) else { return }
         idleTasks[id]?.cancel()
+        // A first sync still running would make the branch and PR after the delete: wait for it, so
+        // they're closed with the rest.
+        await syncTasks[id]?.value
+        guard let draft = draft(id) else { return }
         if draft.remote != nil, !draft.isMerged {
-            guard let syncer else { return }
+            guard let syncer else {
+                deleteProblem = "Sign in to GitHub to close this draft's pull request, then delete it again."
+                return
+            }
             do {
                 try await syncer.discard(draft)
             } catch {
