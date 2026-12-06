@@ -196,6 +196,7 @@ struct MastheadCommands: Commands {
             go("Link Health", to: .linkHealth, key: "3")
             go("Dictionary", to: .dictionary, key: "4")
             go("Activity", to: .activity, key: "5")
+            go("Manage Site", to: .maintenance, key: "6")
         }
     }
 

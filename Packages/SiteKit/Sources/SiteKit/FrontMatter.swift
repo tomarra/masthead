@@ -138,6 +138,10 @@ public struct FrontMatter: Equatable, Sendable {
             case "\n": out += "\\n"
             case "\r": out += "\\r"
             case "\t": out += "\\t"
+            // YAML reads these as line breaks, so a pasted one would come back changed.
+            case "\u{85}": out += "\\N"
+            case "\u{2028}": out += "\\L"
+            case "\u{2029}": out += "\\P"
             default:
                 if ch.value < 0x20 || ch.value == 0x7F {
                     out += String(format: "\\x%02X", ch.value)
@@ -157,10 +161,11 @@ public struct FrontMatter: Equatable, Sendable {
     }
 
     /// Splits lines into top-level fields. A field is a `key:` line plus any following indented or
-    /// `- ` list lines. Comments and blank lines belong to no field.
+    /// `- ` list lines. Comments and blank lines belong to no field, except blank lines inside a
+    /// `|` or `>` block scalar, which belong to its value when more of it follows.
     func fields() -> [Field] {
         var result: [Field] = []
-        var current: (key: String, start: Int)?
+        var current: (key: String, start: Int, isBlock: Bool)?
         var end = 0
 
         func close() {
@@ -172,10 +177,13 @@ public struct FrontMatter: Equatable, Sendable {
             let line = Self.trimCR(raw)
             if let key = Self.topLevelKey(line) {
                 close()
-                current = (key, i)
+                current = (key, i, Self.startsBlockScalar(line))
                 end = i + 1
             } else if current != nil, line.first == " " || line.first == "\t" || line.hasPrefix("- ") || line == "-" {
                 end = i + 1
+            } else if current?.isBlock == true, line.allSatisfy({ $0 == " " || $0 == "\t" }) {
+                // A blank line in a block scalar: the field takes it only if more indented text follows.
+                continue
             } else {
                 close()
             }
@@ -186,6 +194,14 @@ public struct FrontMatter: Equatable, Sendable {
 
     private func field(_ key: String) -> Field? {
         fields().first { $0.key == key }
+    }
+
+    /// `key: |`, `key: >-`, `key: |2` and the like, optionally followed by a comment.
+    private static func startsBlockScalar(_ line: String) -> Bool {
+        guard let colon = line.firstIndex(of: ":") else { return false }
+        let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        let indicator = value.split(separator: "#", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? value
+        return indicator.wholeMatch(of: /[|>][-+0-9]*/) != nil
     }
 
     private static func topLevelKey(_ line: String) -> String? {

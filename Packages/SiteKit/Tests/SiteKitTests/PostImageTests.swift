@@ -14,6 +14,12 @@ struct PostImageTests {
             "![a (b) c]({{site.baseurl}}/images/posts/a.webp)")
     }
 
+    @Test("Alt text can't escape its bracket, and a caption's underscores can't end it early")
+    func escaping() {
+        #expect(PostImage.markdown(filename: "a.webp", alt: "Path C:\\", caption: "snake_case names")
+                == "![Path C:]({{site.baseurl}}/images/posts/a.webp)\n_snake\\_case names_")
+    }
+
     @Test("An image pair matches the markup in the Chicago Marathon post, byte for byte")
     func pair() throws {
         let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

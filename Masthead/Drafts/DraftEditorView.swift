@@ -159,7 +159,8 @@ struct DraftEditorView: View {
         .task(id: draft.remote?.pullRequest?.number) {
             guard draft.remote?.pullRequest != nil else { return }
             while !Task.isCancelled {
-                if !showsPublish { await drafts.refreshStatus(id) }
+                // The Publish sheet, or the Mac's Publish window, polls on its own meanwhile.
+                if !showsPublish { await drafts.refreshStatusIfStale(id) }
                 // ETags make an unchanged poll free, so this can follow the spec's 15 s while on screen.
                 try? await Task.sleep(for: .seconds(15))
             }
@@ -233,6 +234,16 @@ struct DraftEditorView: View {
             delete: { pendingDelete = [id] })
     }
 
+    /// On iPhone (compact width) the less-used actions go in the toolbar's overflow menu, leaving the
+    /// mode picker, Add Image, the inspector and Publish in the bar, as the PhoneEditor storyboard has it.
+    private var secondaryPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        sizeClass == .compact ? .secondaryAction : .automatic
+        #else
+        .automatic
+        #endif
+    }
+
     /// Customizable on the Mac (View › Customize Toolbar…). Open Pull Request and Delete start hidden
     /// there, since File has both; iPhone and iPad have no menu bar, so they show.
     private func toolbar(_ draft: Draft) -> some CustomizableToolbarContent {
@@ -250,24 +261,24 @@ struct DraftEditorView: View {
                 AddImageMenu(images: images)
                     .disabled(draft.isMerged)
             }
-            ToolbarItem(id: "history") {
+            ToolbarItem(id: "history", placement: secondaryPlacement) {
                 Button("History and Export", systemImage: "clock.arrow.circlepath") { showsHistory = true }
             }
-            ToolbarItem(id: "sync") {
+            ToolbarItem(id: "sync", placement: secondaryPlacement) {
                 Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
                     Task { await drafts.sync(id) }
                 }
                 .disabled(!canSync(draft))
                 .help("Commit to the draft's branch now (⌘S)")
             }
-            ToolbarItem(id: "openPullRequest", showsByDefault: Self.showsSecondaryItems) {
+            ToolbarItem(id: "openPullRequest", placement: secondaryPlacement, showsByDefault: Self.showsSecondaryItems) {
                 Button("Open Pull Request", systemImage: "arrow.up.forward.square") {
                     if let pr = draft.remote?.pullRequest { openURL(pr.url) }
                 }
                 .disabled(draft.remote?.pullRequest == nil)
                 .help(draft.remote?.pullRequest.map { "Open draft PR #\($0.number) on GitHub" } ?? "Opens once the draft has synced")
             }
-            ToolbarItem(id: "delete", showsByDefault: Self.showsSecondaryItems) {
+            ToolbarItem(id: "delete", placement: secondaryPlacement, showsByDefault: Self.showsSecondaryItems) {
                 Button("Delete Draft", systemImage: "trash", role: .destructive) { pendingDelete = [id] }
                     .help("Delete this draft and close its draft PR")
             }
@@ -553,7 +564,7 @@ struct ConflictView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { index in
                         Text((changed.contains(index) ? "+ " : "  ") + lines[index])
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(.caption, design: .monospaced))  // follows Dynamic Type
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(changed.contains(index) ? Color.orange.opacity(0.18) : Color.clear)
                     }

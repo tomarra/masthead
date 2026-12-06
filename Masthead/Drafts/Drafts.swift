@@ -479,6 +479,7 @@ final class Drafts {
     /// Reads checks, merge and deploy state. A merge seen here (auto-merge, the web) is recorded.
     func refreshStatus(_ id: Draft.ID) async {
         guard let publisher, let draft = draft(id), draft.remote?.pullRequest != nil else { return }
+        statusReadAt[id] = now()
         do {
             guard let status = try await publisher.status(of: draft) else { return }
             statuses[id] = status
@@ -515,6 +516,16 @@ final class Drafts {
         drafts.insert(copy, at: 0)
         persist(copy)
         scheduleIdleSync(copy.id)
+    }
+
+    /// When each draft's status was last read, so two screens polling the same draft (the editor and
+    /// the Mac's Publish window) don't both hit GitHub.
+    private var statusReadAt: [Draft.ID: Date] = [:]
+
+    /// `refreshStatus`, unless another screen read it within `interval`.
+    func refreshStatusIfStale(_ id: Draft.ID, interval: TimeInterval = 10) async {
+        if let last = statusReadAt[id], now().timeIntervalSince(last) < interval { return }
+        await refreshStatus(id)
     }
 
     /// Drafts published from here that haven't gone live (or been closed) yet.

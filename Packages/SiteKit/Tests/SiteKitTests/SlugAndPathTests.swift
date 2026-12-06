@@ -12,6 +12,7 @@ struct SlugAndPathTests {
         ("Inverted Scrolling?!? My laptop is not an iPad!", "Inverted-Scrolling-My-laptop-is-not-an-iPad"),
         ("Flashlight for S40 1.0.0", "Flashlight-for-S40-1.0.0"),
         ("Café — Crème brûlée", "Cafe-Creme-brulee"),
+        ("Straße Æsir Ørsted Łódź", "Strasse-AEsir-Orsted-Lodz"),
         ("Version 2. Done.", "Version-2-Done"),
         ("  spaced   out  ", "spaced-out"),
     ])
@@ -67,6 +68,8 @@ struct SlugAndPathTests {
         #expect(PostTime(parsingDate: "2026-06-22T21:05:09+05:30") == PostTime(hour: 21, minute: 5, second: 9, utcOffset: 19_800))
         #expect(PostTime(parsingDate: "2026-06-22 21:05") == PostTime(hour: 21, minute: 5))
         #expect(PostTime(parsingDate: "2026-06-22T21:05:00Z")?.utcOffset == 0)
+        #expect(PostTime(parsingDate: "2026-06-22 08:00:00 -06") == PostTime(hour: 8, minute: 0, utcOffset: -21_600))
+        #expect(PostTime(parsingDate: "2026-06-22 08:00:00 +0530") == PostTime(hour: 8, minute: 0, utcOffset: 19_800))
         #expect(PostTime(parsingDate: "2026-06-22") == nil)
         #expect(PostTime(parsingDate: "2026-06-22 25:00") == nil)
         #expect(PostTime(hour: 8, minute: 0, utcOffset: -18_000).description == "08:00:00 -0500")

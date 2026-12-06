@@ -20,6 +20,15 @@ struct DraftInspector: View {
 
     var body: some View {
         Form {
+            if draft.post == nil {
+                // Edits here rewrite the front matter, which needs to parse first.
+                Section {
+                    Label("The front matter can't be read, so these fields can't change it. Fix it in Markdown mode: it needs its opening and closing --- lines and valid YAML.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .font(.callout)
+                }
+            }
             Section("Post details") {
                 typePicker
 
@@ -108,6 +117,7 @@ struct DraftInspector: View {
             }
         }
         .formStyle(.grouped)
+        .disabled(draft.post == nil)
     }
 
     @ViewBuilder
