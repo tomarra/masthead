@@ -60,6 +60,7 @@ public struct Publisher: Sendable {
     let remote: any DraftRemote
     let syncer: DraftSyncer
     let live: (any LiveCheck)?
+    let build: (any SiteBuildSource)?
     let base: String
     let now: @Sendable () -> Date
 
@@ -72,10 +73,12 @@ public struct Publisher: Sendable {
     static let readyLag: TimeInterval = 60
 
     public init(remote: any DraftRemote, images: (any DraftImageSource)? = nil, live: (any LiveCheck)? = nil,
-                base: String = Site.defaultBranch, now: @escaping @Sendable () -> Date = { .now }) {
+                build: (any SiteBuildSource)? = nil, base: String = Site.defaultBranch,
+                now: @escaping @Sendable () -> Date = { .now }) {
         self.remote = remote
         syncer = DraftSyncer(remote: remote, images: images, base: base, now: now)
         self.live = live
+        self.build = build
         self.base = base
         self.now = now
     }
@@ -131,17 +134,36 @@ public struct Publisher: Sendable {
         }
 
         var deploy: WorkflowRun?
+        // The deploy's outcome as far as this merge goes: from the site's build stamp when it has
+        // one, otherwise from the workflow runs.
+        var deployed: RunOutcome?
         var isLive = false
         if pr.state == .merged, let sha = pr.mergeCommitSHA {
             deploy = try await remote.workflowRuns(workflowFile: Self.deployWorkflow, headSHA: sha).first
-            if let failed = deploy, failed.outcome == .failure {
-                // Pages cancels a queued deploy when a newer push to main arrives, and a later deploy
-                // builds all of main: one that succeeded after this run shipped this commit too.
-                let later = try await remote.recentWorkflowRuns(workflowFile: Self.deployWorkflow, count: 10)
-                    .filter { $0.id > failed.id && $0.outcome == .success }.max { $0.id < $1.id }
-                if let later { deploy = later }
+            switch await shipped(sha) {
+            case true?:
+                deployed = .success
+            case false?:
+                // Not on the site yet. Pages cancels a queued deploy when a newer push to main arrives,
+                // so a failed run only means failed when no later run is still going to ship it.
+                if let failed = deploy, failed.outcome == .failure {
+                    let later = try await remote.recentWorkflowRuns(workflowFile: Self.deployWorkflow, count: 10)
+                        .filter { $0.id > failed.id && $0.outcome != .failure }.max { $0.id < $1.id }
+                    if let later { deploy = later }
+                }
+                // A finished run whose build the stamp doesn't show yet is still on its way.
+                deployed = deploy?.outcome == .success ? .pending : deploy?.outcome
+            case nil:
+                if let failed = deploy, failed.outcome == .failure {
+                    // No stamp to ask: a later deploy builds all of main, so one that succeeded after
+                    // this run shipped this commit too.
+                    let later = try await remote.recentWorkflowRuns(workflowFile: Self.deployWorkflow, count: 10)
+                        .filter { $0.id > failed.id && $0.outcome == .success }.max { $0.id < $1.id }
+                    if let later { deploy = later }
+                }
+                deployed = deploy?.outcome
             }
-            if deploy?.outcome == .success {
+            if deployed == .success {
                 if let live, let livePath {
                     isLive = await live.isLive(Site.url.appending(path: livePath))
                 } else if livePath == nil {
@@ -154,7 +176,7 @@ public struct Publisher: Sendable {
         let stage: PublishStatus.Stage = switch pr.state {
         case .closed: .closed
         case .merged:
-            switch deploy?.outcome {
+            switch deployed {
             case .success: isLive ? .live : .deploying
             case .failure: .deployFailed
             default: deploy == nil ? .merged : .deploying
@@ -166,6 +188,15 @@ public struct Publisher: Sendable {
         }
         return PublishStatus(pullRequest: pr, checks: checks, spelling: spelling, buildErrors: buildErrors,
                              deploy: deploy, isLive: isLive, stage: stage, isReadyForReview: !isDraft)
+    }
+
+    /// Whether the live site was built from `sha` or a later commit on `main`; nil when the site has
+    /// no build stamp or GitHub can't say.
+    func shipped(_ sha: String) async -> Bool? {
+        guard let build, let stamp = await build.currentBuild() else { return nil }
+        if stamp.sha == sha { return true }
+        guard let comparison = try? await remote.compare(base: sha, head: stamp.sha) else { return nil }
+        return comparison.headIncludesBase
     }
 
     // MARK: Publish

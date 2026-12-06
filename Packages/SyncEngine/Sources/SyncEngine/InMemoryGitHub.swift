@@ -9,6 +9,7 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
     private var branches: [String: String] = [:]   // name → head oid
     private var trees: [String: [String: String]] = [:]  // oid → path → text
     private var bases: [String: String] = [:]  // branch → the oid it was made from
+    private var parents: [String: String] = [:]  // oid → the head it was committed on top of
     private var prs: [Int: PullRequest] = [:]
     private var nextNumber = 101
     private var counter = 0
@@ -289,6 +290,24 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         return lock.withLock { Array(deploys.values.joined().sorted { $0.id > $1.id }.prefix(count)) }
     }
 
+    public func compare(base: String, head: String) async throws -> CommitComparison {
+        try record("compare \(base) \(head)")
+        return lock.withLock {
+            func reaches(_ from: String, _ target: String) -> Bool {
+                var oid: String? = from
+                while let current = oid {
+                    if current == target { return true }
+                    oid = parents[current]
+                }
+                return false
+            }
+            if base == head { return .identical }
+            if reaches(head, base) { return .ahead }
+            if reaches(base, head) { return .behind }
+            return .diverged
+        }
+    }
+
     public func rerunFailedJobs(runID: Int) async throws {
         try record("rerunFailedJobs \(runID)")
         lock.withLock { reruns.append(runID) }
@@ -346,6 +365,7 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         counter += 1
         let oid = String(format: "%040x", counter)
         trees[oid] = tree
+        if let previous = branches[branch] { parents[oid] = previous }
         branches[branch] = oid
         return oid
     }

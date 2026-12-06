@@ -14,6 +14,8 @@ Recorded from the live API against `tomarra/tomarra.github.io` at `3591926` (rea
 - `check-runs.json`, `check-annotations.json`: `GET /commits/{sha}/check-runs` and `/check-runs/{id}/annotations` for a
   commit whose Validate Spelling failed (`d267ec9`, June 2026), trimmed
 - `deploy-runs.json`: `GET /actions/workflows/jekyll_deploy.yml/runs?head_sha=…`, trimmed
+- `compare-ahead.json`, `compare-behind.json`: `GET /repos/{o}/{r}/compare/{base}...{head}` between `03939d5` and
+  `bc29c07`, both ways (Dec 2026), trimmed to the status and counts
 - `issues-link-report.json`: `GET /repos/{o}/{r}/issues?labels=automated%20issue&state=open` (Dec 2026, the open
   "Link Checker Report" #101), trimmed to the fields the app reads
 

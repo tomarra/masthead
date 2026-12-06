@@ -29,10 +29,10 @@ final class SiteMaintenance {
     @ObservationIgnored private(set) lazy var dictionary = SiteDictionary(maintenance: self)
 
     /// `remote` nil: nothing to edit (no sign-in).
-    init(remote: (any DraftRemote)?, now: @escaping @Sendable () -> Date = { .now }) {
+    init(remote: (any DraftRemote)?, build: (any SiteBuildSource)? = nil, now: @escaping @Sendable () -> Date = { .now }) {
         self.remote = remote
         source = remote as? any PostSource
-        chores = remote.map { SiteChores(remote: $0, now: now) }
+        chores = remote.map { SiteChores(remote: $0, build: build, now: now) }
     }
 
     /// The PR is open and edits go onto it.

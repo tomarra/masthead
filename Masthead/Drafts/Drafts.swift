@@ -77,13 +77,14 @@ final class Drafts {
         idleDelay: Duration = .seconds(60),
         saveDelay: Duration = .milliseconds(500),
         live: (any LiveCheck)? = URLSessionLiveCheck(),
+        build: (any SiteBuildSource)? = URLSessionSiteBuild(),
         now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
         self.captures = captures
         self.draftList = draftList
         syncer = remote.map { DraftSyncer(remote: $0, images: store, now: now) }
-        publisher = remote.map { Publisher(remote: $0, images: store, live: live, now: now) }
+        publisher = remote.map { Publisher(remote: $0, images: store, live: live, build: build, now: now) }
         self.idleDelay = idleDelay
         self.saveDelay = saveDelay
         self.now = now
@@ -687,6 +688,19 @@ private final class BackgroundTask {
     }
 }
 #endif
+
+/// The live site's `build.json`, fetched past the Pages CDN's cache with a throwaway query string.
+struct URLSessionSiteBuild: SiteBuildSource {
+    func currentBuild() async -> SiteBuild? {
+        var components = URLComponents(url: Site.url.appending(path: SiteBuild.path), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "t", value: String(Int(Date.now.timeIntervalSince1970)))]
+        let request = URLRequest(url: components.url!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200
+        else { return nil }
+        return SiteBuild.parse(data)
+    }
+}
 
 /// The post-deploy check: the permalink answers 200. GitHub Pages can lag the deploy by a few seconds.
 struct URLSessionLiveCheck: LiveCheck {

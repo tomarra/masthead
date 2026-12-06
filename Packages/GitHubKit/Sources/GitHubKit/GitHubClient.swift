@@ -379,6 +379,14 @@ public actor GitHubClient {
         }
     }
 
+    /// How `head` relates to `base`, such as whether the commit the live site was built from
+    /// includes a merge. `per_page=1` keeps GitHub from listing every commit between them.
+    public func compare(base: String, head: String) async throws -> CommitComparison {
+        struct Result: Decodable { let status: String }
+        let (data, _) = try await rest("GET", repoPath("/compare/\(base)...\(head)?per_page=1"))
+        return CommitComparison(rawValue: try decode(Result.self, data).status) ?? .diverged
+    }
+
     // MARK: Activity
 
     /// The newest runs of a workflow file on any commit, such as the last few deploys.

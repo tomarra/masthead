@@ -9,6 +9,12 @@ struct AlwaysLive: LiveCheck {
     func isLive(_ url: URL) async -> Bool { live }
 }
 
+/// A site serving a fixed build stamp (or none).
+struct StampedSite: SiteBuildSource {
+    let sha: String?
+    func currentBuild() async -> SiteBuild? { sha.map { SiteBuild(sha: $0) } }
+}
+
 @Suite("Publishing: checks, merge, deploy")
 struct PublishTests {
     static let now = DraftSyncTests.now
@@ -170,6 +176,78 @@ struct PublishTests {
         let status = try #require(try await publisher(github).status(of: merged))
         #expect(status.stage == .live)
         #expect(status.deploy?.id == 6)
+    }
+
+    func publisher(_ github: InMemoryGitHub, stamp: String?, live: Bool = true) -> Publisher {
+        Publisher(remote: github, live: AlwaysLive(live: live), build: StampedSite(sha: stamp), now: { Self.now })
+    }
+
+    /// A draft published and merged, with its merge commit.
+    func merged(_ github: InMemoryGitHub) async throws -> (Draft, String) {
+        let draft = await synced(github)
+        let published = await publisher(github).publish(draft, keepDate: true, mergeWhenGreen: false)
+        let merged = try await publisher(github).merge(published)
+        return (merged, try #require(merged.publishing?.mergeCommitSHA))
+    }
+
+    @Test("The site's build stamp decides live: its own commit or a later one on main, whatever the runs say")
+    func stampedLive() async throws {
+        let github = InMemoryGitHub()
+        let (draft, sha) = try await merged(github)
+        let url = URL(string: "https://github.com/run")!
+        // Pages cancelled this merge's run, and nothing later succeeded yet: the stamp still says it shipped.
+        github.setDeploys([WorkflowRun(id: 5, headSHA: sha, outcome: .failure, htmlURL: url)], for: sha)
+        #expect(try await publisher(github, stamp: sha).status(of: draft)?.stage == .live)
+
+        // A later commit on main includes the merge.
+        let later = github.push(to: "main", set: ["notes.txt": "later"])
+        #expect(try await publisher(github, stamp: later).status(of: draft)?.stage == .live)
+        // The page check still applies.
+        #expect(try await publisher(github, stamp: later, live: false).status(of: draft)?.stage == .deploying)
+    }
+
+    @Test("Until the stamp shows the merge, a finished run is still deploying and a cancelled one waits on later runs")
+    func stampedNotYet() async throws {
+        let github = InMemoryGitHub()
+        let before = try #require(github.head("main"))
+        let (draft, sha) = try await merged(github)
+        let url = URL(string: "https://github.com/run")!
+
+        github.setDeploys([WorkflowRun(id: 5, headSHA: sha, outcome: .success, htmlURL: url)], for: sha)
+        #expect(try await publisher(github, stamp: before).status(of: draft)?.stage == .deploying)
+
+        // Cancelled with nothing after it: failed.
+        github.setDeploys([WorkflowRun(id: 5, headSHA: sha, outcome: .failure, htmlURL: url)], for: sha)
+        #expect(try await publisher(github, stamp: before).status(of: draft)?.stage == .deployFailed)
+        // A later run still going will ship it.
+        github.setDeploys([WorkflowRun(id: 6, headSHA: "newer", outcome: .pending, htmlURL: url)], for: "newer")
+        let status = try #require(try await publisher(github, stamp: before).status(of: draft))
+        #expect(status.stage == .deploying)
+        #expect(status.deploy?.id == 6)
+        // Even once that run succeeds, live waits for the stamp: it may not have deployed the merge.
+        github.setDeploys([WorkflowRun(id: 6, headSHA: "newer", outcome: .success, htmlURL: url)], for: "newer")
+        #expect(try await publisher(github, stamp: before).status(of: draft)?.stage == .deploying)
+    }
+
+    @Test("Without a stamp, the workflow runs decide, as before the site had one")
+    func unstamped() async throws {
+        let github = InMemoryGitHub()
+        let (draft, sha) = try await merged(github)
+        let url = URL(string: "https://github.com/run")!
+        github.setDeploys([WorkflowRun(id: 5, headSHA: sha, outcome: .success, htmlURL: url)], for: sha)
+        #expect(try await publisher(github, stamp: nil).status(of: draft)?.stage == .live)
+        #expect(!github.calls.contains { $0.hasPrefix("compare") })
+    }
+
+    @Test("build.json parses; anything else is no stamp")
+    func siteBuildParsing() {
+        let sha = String(repeating: "ab", count: 20)
+        let build = SiteBuild.parse(Data(#"{"sha":"\#(sha)","built_at":"2026-12-06T18:06:14Z"}"#.utf8))
+        #expect(build?.sha == sha)
+        #expect(build?.builtAt == Date(timeIntervalSince1970: 1_796_580_374))
+        #expect(SiteBuild.parse(Data(#"{"sha":"\#(sha)"}"#.utf8))?.builtAt == nil)
+        #expect(SiteBuild.parse(Data("<html>404</html>".utf8)) == nil)
+        #expect(SiteBuild.parse(Data(#"{"sha":"main"}"#.utf8)) == nil)
     }
 
     @Test("With checks already green, merge when green merges right away")

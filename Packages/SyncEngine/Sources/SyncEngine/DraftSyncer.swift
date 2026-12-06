@@ -25,6 +25,7 @@ public protocol DraftRemote: Sendable {
     func mergePullRequest(number: Int, commitTitle: String, sha: String) async throws -> String
     func workflowRuns(workflowFile: String, headSHA: String) async throws -> [WorkflowRun]
     func recentWorkflowRuns(workflowFile: String, count: Int) async throws -> [WorkflowRun]
+    func compare(base: String, head: String) async throws -> CommitComparison
 }
 
 extension GitHubClient: DraftRemote {}

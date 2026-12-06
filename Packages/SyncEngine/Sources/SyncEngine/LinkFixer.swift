@@ -97,12 +97,12 @@ public struct LinkFixer: Sendable {
     /// Branch names to try when today's is taken: `-2` … `-9`.
     static let branchAttempts = 9
 
-    public init(remote: any LinkHealthRemote, live: (any LiveCheck)? = nil, base: String = Site.defaultBranch,
-                now: @escaping @Sendable () -> Date = { .now }) {
+    public init(remote: any LinkHealthRemote, live: (any LiveCheck)? = nil, build: (any SiteBuildSource)? = nil,
+                base: String = Site.defaultBranch, now: @escaping @Sendable () -> Date = { .now }) {
         self.remote = remote
         self.base = base
         self.now = now
-        publisher = Publisher(remote: remote, live: live, base: base, now: now)
+        publisher = Publisher(remote: remote, live: live, build: build, base: base, now: now)
     }
 
     public enum FixError: Error, Equatable, LocalizedError {

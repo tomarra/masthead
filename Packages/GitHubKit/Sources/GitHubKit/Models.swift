@@ -197,6 +197,14 @@ public struct CheckAnnotation: Hashable, Sendable {
 }
 
 /// One run of a workflow, such as "Deploy Jekyll site to Pages".
+/// How one commit relates to another, from `GET /compare/{base}...{head}`.
+public enum CommitComparison: String, Hashable, Sendable {
+    case identical, ahead, behind, diverged
+
+    /// `head` has every change `base` has: the same commit, or later on the same line.
+    public var headIncludesBase: Bool { self == .identical || self == .ahead }
+}
+
 public struct WorkflowRun: Hashable, Sendable, Identifiable {
     public let id: Int
     public let headSHA: String
