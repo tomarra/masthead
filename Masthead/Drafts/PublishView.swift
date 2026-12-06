@@ -329,11 +329,12 @@ struct PublishView: View {
         }
     }
 
-    /// Changes every whole-word use of `word` in the body to `replacement`; the next sync commits it.
+    /// Changes every whole-word use of `word` in the body's prose to `replacement` (never front matter,
+    /// link destinations, code or URLs); the next sync commits it.
     private func replace(_ word: String, with replacement: String, in draft: Draft) {
         let text = draft.text as NSString
         var result = draft.text
-        for range in MarkdownStyler.wordRanges(of: word, in: text).reversed() {
+        for range in MarkdownStyler.proseWordRanges(of: word, in: text).reversed() {
             result = (result as NSString).replacingCharacters(in: range, with: replacement)
         }
         drafts.setText(result, for: id)

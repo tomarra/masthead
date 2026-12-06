@@ -23,8 +23,38 @@ struct SiteTextMaintenanceView: View {
     @State private var working = false
     @State private var problem: String?
     @State private var loadedPage: ManageSitePage?
+    /// Edited pages by path, kept while switching pages or Manage Site screens until committed or
+    /// discarded, so a Reload or another page never throws them away silently.
+    @State private var pageEdits: [String: String] = [:]
+    /// The settings as loaded, to tell whether the form has unsaved edits.
+    @State private var loadedSettings: [String: String] = [:]
+    @State private var loadedSocial: [SiteConfiguration.SocialLink] = []
+    /// Settings edited before leaving the Settings screen, with the `_config.yml` they were made on.
+    @State private var settingsEdits: (base: String, settings: [String: String], social: [SiteConfiguration.SocialLink])?
+    @State private var confirmsReload = false
 
     private var hasLoaded: Bool { loadedPage == page }
+
+    private var hasUnsavedEdits: Bool {
+        guard hasLoaded else { return false }
+        switch page {
+        case .pages: return !pageEdits.isEmpty
+        case .settings: return settingsChanged
+        default: return false
+        }
+    }
+
+    private var settingsChanged: Bool {
+        settings != loadedSettings || Self.fields(of: social) != Self.fields(of: loadedSocial)
+    }
+
+    private static func fields(of links: [SiteConfiguration.SocialLink]) -> [[String]] {
+        links.map { [$0.icon, $0.label, $0.link] }
+    }
+
+    private func reload() {
+        if hasUnsavedEdits { confirmsReload = true } else { Task { await load() } }
+    }
 
     var body: some View {
         content
@@ -46,7 +76,7 @@ struct SiteTextMaintenanceView: View {
                         .help("The maintenance pull request these edits go to")
                 }
                 ToolbarItem {
-                    Button("Reload", systemImage: "arrow.clockwise") { Task { await load() } }
+                    Button("Reload", systemImage: "arrow.clockwise") { reload() }
                         .disabled(working)
                         .help("Reload from the maintenance pull request (⌘R)")
                 }
@@ -55,10 +85,21 @@ struct SiteTextMaintenanceView: View {
                         .disabled(working || !hasLoaded)
                 }
             }
-            .focusedSceneValue(\.refreshAction, working ? nil : MenuAction { Task { await load() } })
+            .focusedSceneValue(\.refreshAction, working ? nil : MenuAction { reload() })
             .task(id: page) { await load() }
             .onChange(of: selected) { _, path in
-                if page == .pages { pageText = files[path] ?? "" }
+                if page == .pages { pageText = pageEdits[path] ?? files[path] ?? "" }
+            }
+            .onChange(of: pageText) { _, text in
+                guard page == .pages, hasLoaded, !selected.isEmpty, let original = files[selected] else { return }
+                pageEdits[selected] = text == original ? nil : text
+            }
+            .confirmationDialog("Discard unsaved edits?", isPresented: $confirmsReload, titleVisibility: .visible) {
+                Button("Discard and Reload", role: .destructive) { Task { await load(discarding: true) } }
+            } message: {
+                Text(page == .pages
+                     ? "Edits to \(pageEdits.count == 1 ? "1 page" : "\(pageEdits.count) pages") haven't been committed to the maintenance pull request."
+                     : "Your settings changes haven't been committed to the maintenance pull request.")
             }
             .sheet(isPresented: $reviewing) { review }
             .maintenancePullRequestSheet(isPresented: $showsPullRequest, maintenance: maintenance)
@@ -115,7 +156,9 @@ struct SiteTextMaintenanceView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             Picker("Page", selection: $selected) {
                 Text("Choose a page").tag("")
-                ForEach(files.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                ForEach(files.keys.sorted(), id: \.self) { path in
+                    Text(pageEdits[path] == nil ? path : "\(path) (edited)").tag(path)
+                }
             }
             .fixedSize()
             .padding(8)
@@ -191,9 +234,17 @@ struct SiteTextMaintenanceView: View {
 
     // MARK: Loading and committing
 
-    private func load() async {
+    /// `discarding`: drop this screen's unsaved edits instead of keeping them over the reload.
+    private func load(discarding: Bool = false) async {
         guard let chores = maintenance.chores, let source = maintenance.source else { problem = "Sign in to manage the site."; return }
         let requested = page
+        if discarding {
+            if requested == .pages { pageEdits = [:] }
+            if requested == .settings { settingsEdits = nil }
+        } else if loadedPage == .settings, settingsChanged, let base = files["_config.yml"] {
+            // Leaving Settings (or reloading it): keep the form's edits for when it's back.
+            settingsEdits = (base, settings, social)
+        }
         working = true
         defer { working = false }
         do {
@@ -210,8 +261,16 @@ struct SiteTextMaintenanceView: View {
             files = read; selected = ""; pageText = ""; replacement = ""
             if requested == .settings {
                 let config = try SiteConfiguration(text: read["_config.yml"] ?? "")
-                settings = Dictionary(uniqueKeysWithValues: SiteConfiguration.fields.map { ($0, config.value($0)) })
-                social = try config.socialLinks()
+                loadedSettings = Dictionary(uniqueKeysWithValues: SiteConfiguration.fields.map { ($0, config.value($0)) })
+                loadedSocial = try config.socialLinks()
+                settings = loadedSettings
+                social = loadedSocial
+                // Edits made on this same file before leaving Settings come back.
+                if let kept = settingsEdits, kept.base == read["_config.yml"] {
+                    settings = kept.settings
+                    social = kept.social
+                }
+                settingsEdits = nil
             }
             loadedPage = requested
             problem = nil
@@ -243,7 +302,12 @@ struct SiteTextMaintenanceView: View {
         working = true
         let edit = SiteChores.Edit.reviewed(before: before, after: after, title: "chore: update site \(page.rawValue.lowercased())")
         Task {
-            if await maintenance.apply(edit) { reviewing = false; await load() }
+            if await maintenance.apply(edit) {
+                reviewing = false
+                for path in after.keys { pageEdits[path] = nil }
+                if page == .settings { settingsEdits = nil; loadedSettings = settings; loadedSocial = social }
+                await load()
+            }
             else { problem = maintenance.problem }
             working = false
         }

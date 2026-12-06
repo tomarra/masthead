@@ -265,7 +265,8 @@ public struct DraftSyncer: Sendable {
     ///
     /// A draft with no local edits takes GitHub's newer text. One with local edits is left alone, so
     /// its next sync hits the stale head and shows the compare view. A closed PR removes the draft
-    /// unless it has unsynced edits, which become a fresh local draft instead of being lost.
+    /// unless it has unsynced edits, which become a fresh local draft instead of being lost; a merged
+    /// one with unsynced edits becomes an edit of the published post.
     public func reconcile(_ drafts: [Draft]) async throws -> Reconciliation {
         let open = try await remote.openPullRequests(base: base).filter { Self.isDraftBranch($0.headRef) }
         let byBranch = Dictionary(open.map { ($0.headRef, $0) }, uniquingKeysWith: { a, _ in a })
@@ -321,7 +322,14 @@ public struct DraftSyncer: Sendable {
             case .open:
                 return  // retargeted away from main; leave it be
             case .merged:
-                result.removed[draft.id] = .merged
+                // Typed here after the last sync, and merged elsewhere: keep those edits as an edit of
+                // the published post. One published from here keeps its record until it's dismissed;
+                // the app moves its edits out when it sees the merge.
+                if draft.publishing == nil, let edit = draft.editAfterMerge(now: now()) {
+                    result.updated.append(edit)
+                } else {
+                    result.removed[draft.id] = .merged
+                }
             case .closed where draft.isDirty:
                 var local = draft
                 local.remote = nil

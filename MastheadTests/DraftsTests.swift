@@ -110,6 +110,37 @@ struct DraftsTests {
         #expect(drafts.drafts.isEmpty)
     }
 
+    @Test("Deleting a draft while its first sync runs closes the PR that sync opens")
+    func deleteDuringFirstSync() async throws {
+        let (drafts, github, _) = Self.drafts()
+        let id = drafts.create(.post)
+        Self.titled("Gone", in: drafts, id)
+        async let syncing: () = drafts.sync(id)
+        await Task.yield()
+        await drafts.delete(id)
+        await syncing
+        #expect(drafts.drafts.isEmpty)
+        #expect(github.pull(101).map { $0.state == .closed } ?? true)
+        await drafts.refresh()
+        #expect(drafts.drafts.isEmpty)
+    }
+
+    @Test("A PR merged elsewhere keeps this device's unsynced edits as an edit of the post")
+    func mergedElsewhereKeepsEdits() async throws {
+        let (drafts, github, _) = Self.drafts()
+        let id = drafts.create(.post)
+        Self.titled("Merged", in: drafts, id)
+        await drafts.sync(id)
+        let typed = try #require(drafts.draft(id)).text + "Typed offline.\n"
+        drafts.setText(typed, for: id)
+        github.setState(101, .merged)
+        await drafts.refresh()
+        let edit = try #require(drafts.draft(id))
+        #expect(edit.text == typed)
+        #expect(edit.isEdit)
+        #expect(edit.remote == nil || edit.remote?.branch.hasPrefix("edit/") == true)
+    }
+
     @Test("Without a remote, drafts stay local")
     func offline() async throws {
         let store = DraftStore(directory: URL.temporaryDirectory.appending(path: "drafts-tests-\(UUID().uuidString)"))
@@ -262,6 +293,45 @@ struct DraftPublishingTests {
         drafts.dismissPublished(id)
         #expect(drafts.draft(id) == nil)
         #expect(store.loadAll().isEmpty)
+    }
+
+    @Test("Publish tapped twice runs once: no conflict with itself")
+    func publishTwice() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Twice", in: drafts, id)
+        await drafts.sync(id)
+        async let first: () = drafts.publish(id, keepDate: false, mergeWhenGreen: true)
+        async let second: () = drafts.publish(id, keepDate: false, mergeWhenGreen: true)
+        _ = await (first, second)
+        let draft = try #require(drafts.draft(id))
+        #expect(draft.conflict == nil)
+        #expect(drafts.publishProblems[id] == nil)
+        #expect(draft.publishing?.mergeWhenGreen == true)
+        #expect(github.calls.filter { $0.hasPrefix("markReady") || $0.hasPrefix("enableAutoMerge") }.count <= 2)
+    }
+
+    @Test("Edits typed after auto-merge fires become an edit of the published post")
+    func editsAfterAutoMerge() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Fast Merge", in: drafts, id)
+        await drafts.sync(id)
+        await drafts.publish(id, keepDate: false, mergeWhenGreen: true)
+        let published = try #require(drafts.draft(id))
+        _ = try #require(github.fireAutoMerge(101))
+        let typed = published.text + "One more line.\n"
+        drafts.setText(typed, for: id)
+
+        // The sync sees the merge first, and moves the typing to an edit of the post instead of
+        // committing it to the merged branch.
+        await drafts.sync(id)
+        let live = try #require(drafts.draft(id))
+        #expect(live.isMerged)
+        #expect(live.text == published.text)
+        let edit = try #require(drafts.drafts.first { $0.id != id })
+        #expect(edit.text == typed)
+        #expect(edit.editing?.path == published.remote?.path)
     }
 
     @Test("A spelling failure lists the word, and Add to Dictionary commits it to the branch")

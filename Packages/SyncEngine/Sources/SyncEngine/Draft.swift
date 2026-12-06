@@ -273,6 +273,27 @@ public struct Draft: Codable, Hashable, Sendable, Identifiable {
         changeKind.pullRequestTitle
     }
 
+    /// The draft as an edit of the post its merged PR published, keeping what was typed since the
+    /// last sync, or nil when nothing was. Its PR is gone, so those edits need a new branch: without
+    /// this they'd be deleted with the merged draft, or committed to a branch that's already merged.
+    /// Only images added since the last sync come along; the synced ones are on `main` now.
+    public func editAfterMerge(now: Date) -> Draft? {
+        guard isDirty, let path = remote?.path, let syncedText else { return nil }
+        var draft = self
+        draft.editing = Origin(path: path, text: syncedText)
+        draft.customSlug = nil
+        draft.remote = nil
+        draft.syncedText = nil
+        draft.syncedAt = nil
+        draft.conflict = nil
+        draft.syncError = nil
+        draft.publishing = nil
+        draft.images = images.filter { !syncedImages.contains($0) }
+        draft.syncedImages = []
+        draft.updatedAt = now
+        return draft
+    }
+
     /// Takes a sync's bookkeeping without its copy of the text, so edits made while it ran survive.
     public func merging(syncResult result: Draft) -> Draft {
         var merged = self
