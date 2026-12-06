@@ -142,22 +142,39 @@ extension SharedPhotos {
     /// item at a time: each conversion peaks at a few tens of megabytes, and the share extension
     /// has about 120. Runs on the caller's actor; the conversion itself runs on the provider's queue.
     nonisolated(nonsending) static func load(_ provider: NSItemProvider, maxLongEdge: Int = ImagePipeline.defaultMaxLongEdge) async throws -> ProcessedImage {
-        let type = provider.registeredContentTypes.first { $0.conforms(to: .image) } ?? .image
+        let type = preferredType(among: provider.registeredContentTypes)
         do {
             return try await withCheckedThrowingContinuation { continuation in
                 _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
-                    guard let url else { return continuation.resume(throwing: error ?? LoadError.notAnImage) }
+                    guard let url else { return continuation.resume(throwing: FileUnavailable(underlying: error)) }
                     continuation.resume(with: Result { try convert(fileAt: url, maxLongEdge: maxLongEdge) })
                 }
             }
-        } catch {
-            // Some apps share an image only as data, such as a screenshot straight from markup.
+        } catch let unavailable as FileUnavailable {
+            // Some apps share an image only as data, such as a screenshot straight from markup. Only
+            // then: a file that failed to convert would fail the same way as data, after loading the
+            // whole original (a 75 MB ProRAW, say) into the extension's ~120 MB.
             return try await withCheckedThrowingContinuation { continuation in
                 _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, loadError in
-                    guard let data else { return continuation.resume(throwing: loadError ?? error) }
+                    guard let data else { return continuation.resume(throwing: loadError ?? unavailable.underlying ?? LoadError.notAnImage) }
                     continuation.resume(with: Result { try convert(data: data, maxLongEdge: maxLongEdge) })
                 }
             }
         }
+    }
+
+    /// No file to read: the cue to ask for the data instead.
+    private struct FileUnavailable: Error {
+        let underlying: (any Error)?
+    }
+
+    /// The image type to read: a HEIC, JPEG or PNG rendition before RAW, which takes a full RAW
+    /// render to decode at any size.
+    static func preferredType(among types: [UTType]) -> UTType {
+        let images = types.filter { $0.conforms(to: .image) }
+        let ready: [UTType] = [.heic, .heif, .jpeg, .png]
+        return images.first { type in ready.contains { type.conforms(to: $0) } }
+            ?? images.first { !$0.conforms(to: .rawImage) }
+            ?? images.first ?? .image
     }
 }

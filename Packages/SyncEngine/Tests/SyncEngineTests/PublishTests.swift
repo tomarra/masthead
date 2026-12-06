@@ -210,10 +210,24 @@ struct PublishTests {
         #expect(github.calls.contains("mergePullRequest 101 feat: Race Day (#101)"))
     }
 
+    @Test("A squash merge applies the branch's changes: main's own changes since it branched stay")
+    func squashKeepsMainChanges() async throws {
+        let github = InMemoryGitHub(main: ["_config.yml": "title: x\n"])
+        let draft = await synced(github)
+        try await github.markReadyForReview(pullRequestID: draft.remote!.pullRequest!.nodeID)
+        // Something else merges to main meanwhile.
+        github.push(to: "main", set: ["_config.yml": "title: y\n"])
+        #expect(try await github.pullRequestFiles(number: 101) == [try #require(draft.remote?.path)])
+        _ = try await publisher(github).merge(draft)
+        #expect(github.files(on: "main")["_config.yml"] == "title: y\n")
+        #expect(github.files(on: "main")[try #require(draft.remote?.path)] == draft.text)
+    }
+
     @Test("Merging by hand refuses when the branch moved since this device last saw it")
     func mergeChecksHead() async throws {
         let github = InMemoryGitHub()
         let draft = await synced(github)
+        try await github.markReadyForReview(pullRequestID: draft.remote!.pullRequest!.nodeID)
         github.push(to: draft.remote!.branch, set: ["x.txt": "other device"])
         await #expect(throws: GitHubError.http(status: 409, message: "Head branch was modified.")) {
             _ = try await publisher(github).merge(draft)

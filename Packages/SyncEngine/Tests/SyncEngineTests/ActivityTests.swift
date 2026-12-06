@@ -13,7 +13,7 @@ struct ActivityTests {
         }
         let failing = github.openPR(title: "feat: failing", head: "post/a")
         let running = github.openPR(title: "feat: running", head: "post/b")
-        let done = github.openPR(title: "chore: done", head: "chore/c")
+        let done = github.openPR(title: "chore: done", head: "chore/c", draft: false)
         github.setChecks([CheckRun(id: 1, name: "Build", outcome: .success), CheckRun(id: 2, name: "Spelling", outcome: .failure)], on: failing.headSHA)
         github.setChecks([CheckRun(id: 3, name: "Build", outcome: .pending)], on: running.headSHA)
         let sha = try await github.mergePullRequest(number: done.number, commitTitle: "chore: done", sha: done.headSHA)

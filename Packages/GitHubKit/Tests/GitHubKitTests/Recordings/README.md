@@ -34,3 +34,6 @@ site repo (branches, commits, PRs):
   dispatch that works answers 204 with no body
 
 Re-record the hand-written ones against a scratch repo once one exists, and check the shapes still match.
+- `secondary-rate-limit.json`: a 403 for a secondary rate limit that sends no `Retry-After` (written by hand from
+  GitHub's documented message)
+- `graphql-rate-limited.json`: GraphQL's rate limit, a 200 whose error has `type: RATE_LIMITED` (written by hand)

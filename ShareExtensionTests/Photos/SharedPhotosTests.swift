@@ -21,6 +21,16 @@ struct SharedPhotosTests {
         return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
     }
 
+    @Test("A photo offering RAW and a rendition is read as the rendition")
+    func prefersRendition() throws {
+        let dng = try #require(UTType("com.adobe.raw-image"))
+        #expect(SharedPhotos.preferredType(among: [dng, .heic]) == .heic)
+        #expect(SharedPhotos.preferredType(among: [dng, .jpeg]) == .jpeg)
+        #expect(SharedPhotos.preferredType(among: [.data, .png]) == .png)
+        #expect(SharedPhotos.preferredType(among: [dng]) == dng)
+        #expect(SharedPhotos.preferredType(among: [.data]) == .image)
+    }
+
     @Test("A shared GPS-tagged HEIC becomes a saved WebP capture with no metadata")
     func sharedPhotoBecomesCapture() throws {
         let url = try Self.fixtureURL()

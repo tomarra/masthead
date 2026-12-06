@@ -216,6 +216,35 @@ struct GitHubClientTests {
         }
     }
 
+    @Test("A secondary rate limit without Retry-After pauses for a minute instead of reading as forbidden")
+    func secondaryRateLimit() async throws {
+        let start = Date(timeIntervalSince1970: 1_796_240_000)
+        let transport = RecordedTransport([.init("GET", "\(Self.repoPath)/git/ref/heads/main", status: 403, recording: "secondary-rate-limit", headers: [
+            "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4990", "x-ratelimit-reset": "1796243600",
+        ])])
+        let client = GitHubClient(token: "github_pat_test", transport: transport, now: { start })
+        await #expect(throws: GitHubError.rateLimited(resetAt: start.addingTimeInterval(60))) {
+            try await client.branchHead("main")
+        }
+        // Paused: the next call doesn't go out at all.
+        await #expect(throws: GitHubError.rateLimited(resetAt: start.addingTimeInterval(60))) {
+            try await client.branchHead("main")
+        }
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test("GraphQL's RATE_LIMITED error is a rate limit, not a GraphQL failure")
+    func graphQLRateLimit() async throws {
+        let start = Date(timeIntervalSince1970: 1_796_240_000)
+        let transport = RecordedTransport([.init("POST", "/graphql", recording: "graphql-rate-limited", headers: [
+            "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1796241000",
+        ])])
+        let client = GitHubClient(token: "github_pat_test", transport: transport, now: { start })
+        await #expect(throws: GitHubError.rateLimited(resetAt: Date(timeIntervalSince1970: 1_796_241_000))) {
+            try await client.tree(path: "_posts")
+        }
+    }
+
     @Test("Repository access reports push rights and token expiry")
     func access() async throws {
         let (client, _) = client([.init("GET", Self.repoPath, recording: "repo", headers: [

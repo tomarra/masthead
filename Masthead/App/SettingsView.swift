@@ -133,7 +133,7 @@ private struct ImageSettings: View {
             Picker("Longest edge", selection: $maxLongEdge) {
                 ForEach([1600, 2000, 2400, 3200], id: \.self) { Text("\($0) px").tag($0) }
             }
-            Text("Added images are scaled down to this, converted to WebP (quality 82 for photos, 88 for screenshots), and stripped of location and camera data. Images shared from Photos use 2400 px.")
+            Text("Added images are scaled down to this, converted to WebP (quality 82 for photos, 88 for screenshots), and stripped of location and camera data. Images shared from Photos use this size too.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
