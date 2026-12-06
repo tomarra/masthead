@@ -54,6 +54,20 @@ struct LinkFixerTests {
         #expect(report.lastRun == Self.now.addingTimeInterval(-4 * 86_400))
     }
 
+    @Test("A clean run closes the report: no broken links, and the last run comes from its recorded time")
+    func cleanRun() async throws {
+        let github = InMemoryGitHub(main: [Self.photos: Self.photosText])
+        let fixer = LinkFixer(remote: github, now: { Self.now })
+        let checked = "2026-12-06T18:21:38Z"
+        github.addIssue(GitHubIssue(number: 101, title: "Link Checker Report", state: .closed, htmlURL: URL(string: "https://x.test")!,
+                                    body: "No broken links in 194 checked.\n\n```json\n{\"version\":1,\"checked_at\":\"\(checked)\",\"total\":194,\"links\":[]}\n```\n",
+                                    createdAt: Self.now.addingTimeInterval(-30 * 86_400), labels: ["automated issue"]))
+        let report = try await fixer.report()
+        #expect(report.issues.isEmpty)
+        #expect(report.links.isEmpty)
+        #expect(report.lastRun == (try Date(checked, strategy: .iso8601)))
+    }
+
     @Test("Two open reports: links appear once, from the newest")
     func twoReports() async throws {
         let (github, fixer) = setUp()

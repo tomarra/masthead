@@ -57,11 +57,12 @@ public struct BrokenLink: Hashable, Sendable, Codable, Identifiable {
     }
 }
 
-/// The markdown lychee-action writes into the "Link Checker Report" issue (`lychee/out.md`).
+/// The "Link Checker Report" issue's body.
 ///
-/// Two formats have appeared on the site: older runs list `* [403] [url](url) | reason`, newer ones
-/// `* [TIMEOUT] <url> (at 16:22) | reason`. Only errors and timeouts are broken; redirects are listed
-/// too but work, so they're skipped.
+/// Since tomarra.github.io#113 it ends with the broken links as JSON in a fenced block, which is read
+/// first. Older reports are lychee-action's markdown, in two formats: `* [403] [url](url) | reason`,
+/// and later `* [TIMEOUT] <url> (at 16:22) | reason`. Only errors and timeouts are broken; redirects
+/// are listed too but work, so they're skipped.
 public enum LinkCheckReport {
     public static let issueTitle = "Link Checker Report"
     public static let issueLabel = "automated issue"
@@ -72,6 +73,7 @@ public enum LinkCheckReport {
     static let skippedSections: Set<String> = ["redirects", "excluded", "successful", "success", "ok"]
 
     public static func brokenLinks(in body: String) -> [BrokenLink] {
+        if let report = MachineReadable(body: body) { return report.links }
         var links: [BrokenLink] = []
         var seen = Set<String>()
         var path: String?
@@ -147,3 +149,34 @@ public enum LinkCheckReport {
         return path
     }
 }
+
+extension LinkCheckReport {
+    /// The JSON block the site's link check writes at the end of the report:
+    /// `{"version":1,"checked_at":"…","total":194,"links":[{"path","url","status","detail","line","column"}]}`.
+    public struct MachineReadable: Hashable, Sendable {
+        public let links: [BrokenLink]
+        /// When the checker ran; nil in reports written before it recorded that.
+        public let checkedAt: Date?
+        /// Links checked, broken or not.
+        public let total: Int?
+
+        /// The last ```json block in `body` that holds a version-1 report; nil when there's none.
+        public init?(body: String) {
+            struct Link: Decodable { let path: String; let url: String; let status: String; let detail: String?; let line: Int?; let column: Int? }
+            struct Report: Decodable { let version: Int; let checked_at: String?; let total: Int?; let links: [Link] }
+            let blocks = body.matches(of: /(?s)```json[ \t]*\r?\n(.*?)\r?\n```/).map { String($0.output.1) }
+            guard let report = blocks.reversed().lazy.compactMap({ try? JSONDecoder().decode(Report.self, from: Data($0.utf8)) }).first,
+                  report.version == 1
+            else { return nil }
+            var seen = Set<String>()
+            links = report.links.compactMap { link in
+                let broken = BrokenLink(path: LinkCheckReport.normalize(path: link.path), url: link.url, status: LinkStatus(token: link.status),
+                                        detail: link.detail ?? "", line: link.line, column: link.column)
+                return seen.insert(broken.id).inserted ? broken : nil
+            }
+            checkedAt = report.checked_at.flatMap { try? Date($0, strategy: .iso8601) }
+            total = report.total
+        }
+    }
+}
+

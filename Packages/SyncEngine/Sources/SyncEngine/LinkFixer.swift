@@ -14,12 +14,16 @@ extension GitHubClient: LinkHealthRemote {}
 
 /// The open "Link Checker Report" issues, split into broken links.
 public struct LinkHealthReport: Hashable, Sendable, Codable {
-    /// Open reports, newest first. Usually one.
+    /// Open reports, newest first. Usually one: the site keeps a single report up to date.
     public let issues: [GitHubIssue]
     /// Every broken link across them, once each; the newest report's entry wins.
     public let links: [BrokenLink]
+    /// When the checker last ran, from the newest report's recorded time; nil in caches from before.
+    private let checkedAt: Date?
 
-    public init(issues: [GitHubIssue]) {
+    /// `closed`: reports closed since, which still record when the checker ran (a clean run closes
+    /// the report).
+    public init(issues: [GitHubIssue], closed: [GitHubIssue] = []) {
         self.issues = issues.sorted { $0.createdAt > $1.createdAt }
         var seen = Set<String>()
         var links: [BrokenLink] = []
@@ -29,12 +33,14 @@ public struct LinkHealthReport: Hashable, Sendable, Codable {
             }
         }
         self.links = links
+        checkedAt = (issues + closed).compactMap { LinkCheckReport.MachineReadable(body: $0.body)?.checkedAt }.max()
     }
 
     public static let empty = LinkHealthReport(issues: [])
 
-    /// When the newest report was opened: the checker's last run that found something.
-    public var lastRun: Date? { issues.first?.createdAt }
+    /// When the checker last ran: the time the newest report records, or for older reports, when the
+    /// newest open one was opened (the last run that found something).
+    public var lastRun: Date? { checkedAt ?? issues.first?.createdAt }
 }
 
 /// What to do about one broken link.
@@ -118,10 +124,13 @@ public struct LinkFixer: Sendable {
 
     // MARK: Reading
 
-    /// The open "Link Checker Report" issues.
+    /// The open "Link Checker Report" issues, and when the checker last ran (a clean run closes the
+    /// report, so closed ones count for that).
     public func report() async throws -> LinkHealthReport {
-        let issues = try await remote.issues(labels: [LinkCheckReport.issueLabel], state: .open)
-        return LinkHealthReport(issues: issues.filter { $0.title == LinkCheckReport.issueTitle })
+        let reports = try await remote.issues(labels: [LinkCheckReport.issueLabel], state: .all)
+            .filter { $0.title == LinkCheckReport.issueTitle }
+        return LinkHealthReport(issues: reports.filter { $0.state == .open },
+                                closed: reports.filter { $0.state == .closed }.prefix(5).map { $0 })
     }
 
     /// An open link-fix PR, from this device or another, to keep adding to.
