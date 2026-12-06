@@ -58,6 +58,8 @@ hero:
 #-------------------------------
 # Build Settings
 markdown: kramdown
+# Post dates and times are read in this zone, so a post's URL day matches its filename.
+timezone: America/Chicago
 permalink: /:year/:month/:day/:title:output_ext
 plugins:
   - jekyll-paginate

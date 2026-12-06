@@ -77,27 +77,34 @@ struct SlugAndPathTests {
         #expect(PostTime(hour: 21, minute: 5).description == "21:05:00")
     }
 
-    @Test("A stamp is the date and time in America/Chicago, without an offset")
+    @Test("A stamp is the date and time in America/Chicago, with its offset")
     func stamp() {
         // 2026-06-23 03:00 UTC is 10 pm on June 22 in Chicago (CDT).
         let stamp = PostDate.stamp(now: Date(timeIntervalSince1970: 1_782_183_600))
         #expect(stamp.date == PostDate(year: 2026, month: 6, day: 22))
-        #expect(stamp.time.description == "22:00:00")
-        #expect(stamp.time.utcOffset == nil)
+        #expect(stamp.time.description == "22:00:00 -0500")
+        // December is CST.
+        #expect(PostDate.stamp(now: Date(timeIntervalSince1970: 1_796_245_200)).time.utcOffset == -21_600)
+        // The site builds in the same zone, so a late stamp keeps its day in the URL.
+        #expect(stamp.date.builtDay(time: stamp.time) == stamp.date)
     }
 
     @Test("Jekyll's day: a time with an offset moves into the build timezone; one without keeps its day")
     func builtDay() throws {
         let dec3 = PostDate(year: 2026, month: 12, day: 3)
         let evening = PostTime(hour: 20, minute: 32, utcOffset: -21_600)
-        #expect(dec3.builtDay(time: evening) == PostDate(year: 2026, month: 12, day: 4))
-        #expect(dec3.builtDay(time: evening, in: PostDate.siteTimeZone) == dec3)
+        let utc = TimeZone(identifier: "UTC")!
+        #expect(dec3.builtDay(time: evening, in: utc) == PostDate(year: 2026, month: 12, day: 4))
+        #expect(dec3.builtDay(time: evening) == dec3)
+        // Written in another zone: 00:30 UTC on Dec 3 is 18:30 on Dec 2 in Chicago.
+        #expect(dec3.builtDay(time: PostTime(hour: 0, minute: 30, utcOffset: 0)) == PostDate(year: 2026, month: 12, day: 2))
         #expect(dec3.builtDay(time: PostTime(hour: 20, minute: 32)) == dec3)
         #expect(dec3.builtDay(time: nil) == dec3)
         #expect(dec3.builtDay(time: PostTime(hour: 9, minute: 0, utcOffset: -21_600)) == dec3)
 
         let post = try Post(parsing: "---\nlayout: micro\ndate: 2026-12-03 20:32:00 -0600\n---\nHi\n")
-        #expect(post.permalink(filename: "_posts/2026-12-03-Hi.md") == "/2026/12/04/Hi.html")
+        #expect(post.permalink(filename: "_posts/2026-12-03-Hi.md") == "/2026/12/03/Hi.html")
+        #expect(post.permalink(filename: "_posts/2026-12-03-Hi.md", buildTimeZone: utc) == "/2026/12/04/Hi.html")
         let stamped = try Post(parsing: "---\nlayout: micro\ndate: 2026-12-03 20:32:00\n---\nHi\n")
         #expect(stamped.permalink(filename: "_posts/2026-12-03-Hi.md") == "/2026/12/03/Hi.html")
     }
@@ -107,7 +114,7 @@ struct SlugAndPathTests {
         let url = Bundle.module.resourceURL!.appending(path: "Fixtures/_config.yml")
         let config = try SiteConfiguration(text: String(contentsOf: url, encoding: .utf8))
         let zone = config.value("timezone")
-        // No `timezone:` means the Pages runner's UTC.
+        // America/Chicago today; no `timezone:` would mean the Pages runner's UTC.
         #expect(TimeZone(identifier: zone.isEmpty ? "UTC" : zone)?.identifier == PostDate.buildTimeZone.identifier)
     }
 
