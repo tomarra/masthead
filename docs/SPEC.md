@@ -108,7 +108,7 @@ The note layout is named `micro` because `feed.json` already leaves out the titl
 | Block in the app                                         | Markdown written to the file                                                                 |
 |----------------------------------------------------------|----------------------------------------------------------------------------------------------|
 | Paragraph, H2, H3, bold, italic, link, list, quote, code | Standard kramdown-compatible markdown                                                        |
-| Image with caption                                       | `![alt]({{site.baseurl}}/images/posts/x.webp)` followed by `_caption_` on the next line      |
+| Image with caption                                       | `![alt](/images/posts/x.webp)` followed by `_caption_` on the next line                      |
 | Image pair                                               | The `<div class="image-pair">` with two `<figure>` elements, as in the Chicago Marathon post |
 | Hero image                                               | `image:` in front matter, not in the body                                                    |
 | Raw HTML or Liquid                                       | Kept as is; shown as a locked block that is edited in markdown mode                          |

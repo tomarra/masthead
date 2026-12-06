@@ -1,7 +1,8 @@
 import Foundation
 
 /// Post images: files in `images/posts/`, referenced from markdown as
-/// `![alt]({{site.baseurl}}/images/posts/x.webp)` with an optional `_caption_` on the next line.
+/// `![alt](/images/posts/x.webp)` with an optional `_caption_` on the next line. Posts from before
+/// tomarra.github.io#114 wrote `{{site.baseurl}}/images/posts/x.webp`; both are read.
 public enum PostImage {
     public static let directory = "images/posts"
 
@@ -15,7 +16,7 @@ public enum PostImage {
             .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
         // A trailing backslash would escape the closing `]`.
         while alt.hasSuffix("\\") { alt.removeLast() }
-        var block = "![\(alt)]({{site.baseurl}}/\(repoPath(filename)))"
+        var block = "![\(alt)](/\(repoPath(filename)))"
         if let caption = caption?.trimmingCharacters(in: .whitespacesAndNewlines), !caption.isEmpty {
             // An underscore inside would end the `_…_` emphasis early.
             let escaped = caption.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "_", with: "\\_")
@@ -44,7 +45,7 @@ public enum PostImage {
         var lines = ["<div class=\"image-pair\">"]
         for item in items {
             lines.append("  <figure>")
-            lines.append("    <img class=\"image-pair-img\" src=\"{{site.baseurl}}/\(repoPath(item.filename))\" alt=\"\(attribute(item.alt))\">")
+            lines.append("    <img class=\"image-pair-img\" src=\"/\(repoPath(item.filename))\" alt=\"\(attribute(item.alt))\">")
             if let caption = item.caption?.trimmingCharacters(in: .whitespacesAndNewlines), !caption.isEmpty {
                 lines.append("    <em>\(html(caption))</em>")
             }

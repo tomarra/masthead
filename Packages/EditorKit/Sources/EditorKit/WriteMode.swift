@@ -197,7 +197,7 @@ enum WriteStyler {
 
     // MARK: Cards
 
-    /// `![alt]({{site.baseurl}}/images/posts/x.webp)` → a card for x.webp.
+    /// `![alt](/images/posts/x.webp)` (or the older `{{site.baseurl}}/images/posts/x.webp`) → a card for x.webp.
     static func card(forImage markdown: String) -> ImageCard? {
         guard let match = markdown.wholeMatch(of: /!\[(.*)\]\((.+)\)/) else { return nil }
         let filename = imageFilename(in: String(match.output.2))

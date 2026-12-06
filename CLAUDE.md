@@ -40,7 +40,7 @@ Full spec: `docs/SPEC.md`. Screens: `docs/storyboards/png/`.
 
 - Posts: `_posts/YYYY-MM-DD-Slug.md`; permalink `/:year/:month/:day/:title.html` (the slug is in the URL, so lock it after publish).
 - Front matter: `layout` (`post` | `link_post` | `micro`), `title`, `description`, `link_url`, `date`, `image` (bare filename in `images/posts/`), `tags` (space-separated).
-- Images in posts: `![alt]({{site.baseurl}}/images/posts/x.webp)` with an optional `_caption_` on the next line; image pairs use `<div class="image-pair">` with two `<figure>` elements.
+- Images in posts: `![alt](/images/posts/x.webp)` with an optional `_caption_` on the next line (posts before tomarra.github.io#114 wrote `{{site.baseurl}}/images/posts/…`; both are read); image pairs use `<div class="image-pair">` with two `<figure>` elements.
 - CI on PRs: semantic PR title, `jekyll build`, cspell against `.vscode/cspell.json` (lowercase words). Push to `main` deploys via "Deploy Jekyll site to Pages".
 
 ## Commands

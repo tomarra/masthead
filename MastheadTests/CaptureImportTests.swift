@@ -66,7 +66,7 @@ struct CaptureImportTests {
         #expect(draft.title == nil)
         #expect(draft.slug == "1432")
         #expect(draft.images == ["IMG-0001.webp"])
-        #expect(draft.body == "\n![Snow]({{site.baseurl}}/images/posts/IMG-0001.webp)\n_First snow_\n")
+        #expect(draft.body == "\n![Snow](/images/posts/IMG-0001.webp)\n_First snow_\n")
         #expect(drafts.imageFiles(for: capture.id)["IMG-0001.webp"].map { try? Data(contentsOf: $0) } == Self.webp)
 
         await drafts.refresh()

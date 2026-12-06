@@ -20,7 +20,7 @@ public struct PendingCapture: Codable, Hashable, Sendable, Identifiable {
     public struct Image: Codable, Hashable, Sendable {
         /// A bare filename ending in `.webp`, unique within the capture. The app keeps it as the
         /// site filename when it's free, so the body may already reference
-        /// `{{site.baseurl}}/images/posts/<filename>`.
+        /// `/images/posts/<filename>`.
         public var filename: String
         public var alt: String
         public var caption: String?
