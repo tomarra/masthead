@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Masthead collects nothing and doesn't track. It talks only to GitHub and tomarra.com.
-     Add an NSPrivacyAccessedAPITypes entry when the app starts using a required-reason API
-     (UserDefaults, file timestamps, disk space, boot time). -->
+     Required-reason APIs it uses, each with its reason; add an entry when it starts using another
+     (disk space, boot time):
+     - UserDefaults (CA92.1): its own settings (@AppStorage, PreferenceSync, the editor's known words).
+     - File timestamps (C617.1): the creation date of capture folders in its App Group container,
+       to clear ones an extension left half-written (CaptureStore). -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -12,6 +15,23 @@
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -151,6 +151,9 @@ public struct SiteChores: Sendable {
                 _ = try await remote.createBranch(branch, from: head)
                 return branch
             } catch GitHubError.branchExists {
+                // Left by an earlier try whose response was lost, or whose commit failed: still at
+                // `head` with nothing on it, so take it rather than leave it behind and add another.
+                if (try? await remote.branchHead(branch)) == head { return branch }
                 continue
             }
         }

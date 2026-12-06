@@ -1,6 +1,9 @@
 import PreviewKit
 import SiteKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Which half of the workspace shows when there's room for only one.
 enum WorkspacePane: String, CaseIterable, Identifiable {
@@ -39,27 +42,37 @@ struct PostWorkspace<Editor: View>: View {
     }
 
     var body: some View {
-        Group {
-            if showsSideBySide {
-                HStack(spacing: 0) {
-                    editor()
-                    Divider()
-                    preview
-                }
-            } else {
-                VStack(spacing: 0) {
-                    #if os(iOS)
-                    panePicker
-                        .padding(.horizontal)
-                        .padding(.vertical, 8)
-                    #endif
-                    switch pane {
-                    case .markdown: editor()
-                    case .preview: preview
-                    }
-                }
+        VStack(spacing: 0) {
+            #if os(iOS)
+            if !showsSideBySide {
+                panePicker
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+            }
+            #endif
+            // The editor and the preview keep their places in every layout, so crossing the side-by-side
+            // width (the inspector opening, a rotation, a resize) or switching panes only moves them:
+            // rebuilding the text view would lose its undo history, selection, scroll and focus, and
+            // the web view would reload. One at a time, the other is hidden behind it.
+            let layout = showsSideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(ZStackLayout())
+            layout {
+                editor()
+                    .hiddenPane(!showsSideBySide && pane != .markdown)
+                Divider()
+                    .opacity(showsSideBySide ? 1 : 0)
+                    .accessibilityHidden(true)
+                preview
+                    .hiddenPane(!showsSideBySide && pane != .preview)
             }
         }
+        #if os(iOS)
+        .onChange(of: pane) { _, pane in
+            // The hidden editor would keep the keyboard up over the preview.
+            if pane == .preview, !showsSideBySide {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+        }
+        #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: previewInput) {
             await render(previewInput)
@@ -179,4 +192,13 @@ private struct PreviewInput: Equatable, Sendable {
 private struct RenderedPreview {
     let text: String
     let html: String?
+}
+
+private extension View {
+    /// Kept in the hierarchy but out of sight, out of reach and out of VoiceOver.
+    func hiddenPane(_ hidden: Bool) -> some View {
+        opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+    }
 }

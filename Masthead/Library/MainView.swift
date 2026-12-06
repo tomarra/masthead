@@ -60,8 +60,9 @@ private struct SplitView: View {
                     PostListView(library: library, drafts: drafts)
                 }
             }
-            .navigationSplitViewColumnWidth(min: library.section == .linkHealth ? 560 : 280,
-                                            ideal: library.section == .linkHealth ? 820 : 340)
+            // A fixed minimum: changing it in the same update that swaps the section's toolbar re-lays
+            // out NSToolbar mid-pass. Link health asks for more room through its ideal width.
+            .navigationSplitViewColumnWidth(min: 280, ideal: library.section == .linkHealth ? 820 : 340)
         } detail: {
             if library.section == .maintenance {
                 // Picked in the content column, like a post: one stack, no links pushing a second copy.

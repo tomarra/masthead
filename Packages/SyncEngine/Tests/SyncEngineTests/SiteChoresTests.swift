@@ -29,6 +29,16 @@ struct SiteChoresTests {
         #expect(!github.calls.contains { $0.hasPrefix("commit main") })
     }
 
+    @Test("A chore branch left empty by an earlier try is reused, not skipped for -2")
+    func reusesEmptyBranch() async throws {
+        let github = InMemoryGitHub(main: [Self.path: Self.cspell])
+        let branch = "chore/site-\(PostDate.today(now: Self.now))"
+        _ = try await github.createBranch(branch, from: try #require(github.head("main")))
+        let applied = try await chores(github).apply(.addWord("beta"))
+        #expect(applied.pullRequest.headRef == branch)
+        #expect(github.branchNames.filter { $0.hasPrefix("chore/") } == [branch])
+    }
+
     @Test("Later edits collect on the open chore PR; reads come from its branch")
     func collects() async throws {
         let github = InMemoryGitHub(main: [Self.path: Self.cspell])
@@ -94,11 +104,12 @@ struct SiteChoresTests {
         #expect(github.pull(applied.pullRequest.number)?.title == SiteChores.combinedTitle)
     }
 
-    @Test("A leftover branch of the same name gets a suffix; post PRs aren't mistaken for the chore PR")
+    @Test("A leftover branch with commits gets a suffix; post PRs aren't mistaken for the chore PR")
     func branchNames() async throws {
         let github = InMemoryGitHub(main: [Self.path: Self.cspell])
         let name = "chore/site-\(PostDate.today(now: Self.now))"
         _ = try await github.createBranch(name, from: InMemoryGitHub.mainOid)
+        _ = github.push(to: name, set: ["notes.md": "Someone else's work\n"])
         _ = try await github.createBranch("post/2026-01-01-x", from: InMemoryGitHub.mainOid)
         _ = github.openPR(title: "feat: X", head: "post/2026-01-01-x")
         let chores = chores(github)

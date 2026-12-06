@@ -24,6 +24,7 @@ struct DraftEditorView: View {
     // Not @State: SwiftUI only installs a DynamicProperty's own @AppStorage and @State when it's a
     // direct property of the view, so wrapped in @State the toggle wrote the setting but never redrew.
     private var inspector = InspectorVisibility()
+    @Environment(\.dismiss) private var dismiss
     @State private var pendingDelete: Set<Draft.ID> = []
     @State private var images = ImageImport()
     @State private var showsCompare = false
@@ -38,6 +39,11 @@ struct DraftEditorView: View {
             editor(draft)
         } else {
             ContentUnavailableView("Draft Deleted", systemImage: "trash")
+                .onAppear {
+                    // A draft's own window has nothing left to show: close it rather than leave a
+                    // window whose toolbar just emptied.
+                    if isOwnWindow { dismiss() }
+                }
         }
     }
 

@@ -470,6 +470,12 @@ public actor GitHubClient {
         let (body, _) = try await send(request)
         let envelope = try decode(GraphQLEnvelope<T>.self, body)
         if let errors = envelope.errors, !errors.isEmpty {
+            // GraphQL reports its rate limit as a 200 with an error of this type.
+            if errors.contains(where: { $0.type == "RATE_LIMITED" }) {
+                let resetAt = rateLimit.map(\.resetAt).flatMap { $0 > now() ? $0 : nil } ?? now().addingTimeInterval(60)
+                pausedUntil = resetAt
+                throw GitHubError.rateLimited(resetAt: resetAt)
+            }
             throw GitHubError.graphQL(messages: errors.map(\.message))
         }
         guard let data = envelope.data else { throw GitHubError.unexpectedResponse("GraphQL response had no data") }
@@ -508,14 +514,19 @@ public actor GitHubClient {
             onUnauthorized?()
             throw GitHubError.unauthorized
         case 403, 429:
-            // The primary limit sends remaining 0; secondary limits send Retry-After.
+            // The primary limit sends remaining 0; secondary limits send Retry-After, or only say so in
+            // the message, and GitHub asks for at least a minute's wait then.
             let retryAfter = response.value(forHTTPHeaderField: "retry-after").flatMap(TimeInterval.init)
-            if response.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || response.statusCode == 429 || retryAfter != nil {
-                let resetAt = retryAfter.map { now().addingTimeInterval($0) } ?? rateLimit?.resetAt ?? now().addingTimeInterval(60)
+            let message = Self.errorMessage(data)
+            let isSecondary = message.localizedCaseInsensitiveContains("secondary rate limit")
+            if response.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || response.statusCode == 429
+                || retryAfter != nil || isSecondary {
+                let resetAt = retryAfter.map { now().addingTimeInterval($0) }
+                    ?? (isSecondary ? nil : rateLimit?.resetAt) ?? now().addingTimeInterval(60)
                 pausedUntil = resetAt
                 throw GitHubError.rateLimited(resetAt: resetAt)
             }
-            throw GitHubError.forbidden(message: Self.errorMessage(data))
+            throw GitHubError.forbidden(message: message)
         case 404:
             throw GitHubError.notFound
         default:
@@ -576,7 +587,11 @@ public actor GitHubClient {
 }
 
 private struct GraphQLEnvelope<T: Decodable>: Decodable {
-    struct Message: Decodable { let message: String }
+    struct Message: Decodable {
+        let message: String
+        /// `RATE_LIMITED`, `NOT_FOUND` and the like; not every error has one.
+        let type: String?
+    }
     let data: T?
     let errors: [Message]?
 }

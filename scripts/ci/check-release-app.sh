@@ -29,6 +29,12 @@ if [ "$platform" = iOS ]; then icon_key=CFBundleIcons.CFBundlePrimaryIcon.CFBund
 [ "$(raw "$icon_key")" = "AppIcon" ] || fail "No app icon ($icon_key)"
 [ -f "$RESOURCES/Assets.car" ] || fail "No compiled asset catalog (Assets.car)"
 plutil -lint -s "$RESOURCES/PrivacyInfo.xcprivacy" > /dev/null 2>&1 || fail "PrivacyInfo.xcprivacy is missing or invalid"
+# The required-reason APIs the app uses (UserDefaults, file timestamps) must keep their declarations.
+privacy=$(plutil -convert xml1 -o - "$RESOURCES/PrivacyInfo.xcprivacy" 2> /dev/null || true)
+for reason in CA92.1 C617.1; do
+  grep -q "<string>$reason</string>" <<< "$privacy" ||
+    fail "PrivacyInfo.xcprivacy doesn't declare required reason $reason"
+done
 if [ "$platform" = iOS ]; then
   [ "$(json UIDeviceFamily)" = "[1,2]" ] || fail "UIDeviceFamily is '$(json UIDeviceFamily)', expected [1,2] (iPhone and iPad)"
 else

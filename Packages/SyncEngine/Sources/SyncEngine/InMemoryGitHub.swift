@@ -8,6 +8,7 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
     private let lock = NSRecursiveLock()
     private var branches: [String: String] = [:]   // name → head oid
     private var trees: [String: [String: String]] = [:]  // oid → path → text
+    private var bases: [String: String] = [:]  // branch → the oid it was made from
     private var prs: [Int: PullRequest] = [:]
     private var nextNumber = 101
     private var counter = 0
@@ -87,9 +88,9 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
     /// A PR's description, as opened.
     public func body(ofPullRequest number: Int) -> String? { lock.withLock { bodies[number] } }
 
-    /// Opens a PR as if from another device.
-    public func openPR(title: String, head: String) -> PullRequest {
-        lock.withLock { makePR(title: title, head: head) }
+    /// Opens a PR as if from another device: a draft unless `draft` is false.
+    public func openPR(title: String, head: String, draft: Bool = true) -> PullRequest {
+        lock.withLock { makePR(title: title, head: head, draft: draft) }
     }
 
     // MARK: DraftRemote
@@ -115,6 +116,7 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         return try lock.withLock {
             guard branches[branch] == nil else { throw GitHubError.branchExists }
             branches[branch] = sha
+            bases[branch] = sha
             return sha
         }
     }
@@ -139,6 +141,10 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         try record("openPullRequest \(title)")
         return try lock.withLock {
             if prs.values.contains(where: { $0.headRef == head && $0.state == .open }) { throw GitHubError.pullRequestExists }
+            // GitHub refuses a PR for a branch with nothing on it.
+            if let tip = branches[head], tip == bases[head] {
+                throw GitHubError.http(status: 422, message: "No commits between \(base) and \(head)")
+            }
             let pr = makePR(title: title, head: head, draft: draft)
             bodies[pr.number] = body
             return pr
@@ -171,7 +177,11 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
 
     public func deleteBranch(_ branch: String) async throws {
         try record("deleteBranch \(branch)")
-        _ = lock.withLock { branches.removeValue(forKey: branch) }
+        lock.withLock {
+            branches.removeValue(forKey: branch)
+            // GitHub closes the open PRs whose head branch is deleted.
+            for pr in prs.values where pr.headRef == branch && pr.state == .open { update(pr.number) { $0.state = .closed } }
+        }
     }
 
     public func openPullRequests(base: String) async throws -> [PullRequest] {
@@ -190,8 +200,11 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         return lock.withLock {
             let pr = prs[number]!
             let head = branches[pr.headRef].flatMap { trees[$0] } ?? [:]
-            let main = trees[Self.mainOid]!
-            return head.filter { main[$0.key] != $0.value }.keys.sorted()
+            // Against the merge base, as GitHub compares: changes made to main since don't count.
+            let base = trees[bases[pr.headRef] ?? Self.mainOid] ?? [:]
+            let changed = head.filter { base[$0.key] != $0.value }.keys
+            let removed = base.keys.filter { head[$0] == nil }
+            return Set(changed).union(removed).sorted()
         }
     }
 
@@ -245,6 +258,7 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
         try record("mergePullRequest \(number) \(commitTitle)")
         return try lock.withLock {
             guard let pr = prs[number], pr.state == .open else { throw GitHubError.http(status: 405, message: "Pull Request is not mergeable") }
+            guard !pr.isDraft else { throw GitHubError.http(status: 405, message: "Pull Request is still a draft") }
             guard refreshed(pr).headSHA == sha else { throw GitHubError.http(status: 409, message: "Head branch was modified.") }
             return merge(pr)
         }
@@ -287,10 +301,19 @@ public final class InMemoryGitHub: LinkHealthRemote, ActivitySource, @unchecked 
 
     // MARK: Private (call with the lock held)
 
-    /// Squash-merges: main takes the branch's tree, and the branch is deleted.
+    /// Squash-merges: main takes the branch's changes since its base (main's own changes since stay),
+    /// and the branch is deleted.
     private func merge(_ pr: PullRequest) -> String {
         let head = branches[pr.headRef] ?? pr.headSHA
-        let tree = trees[head] ?? [:]
+        let headTree = trees[head] ?? [:]
+        var tree: [String: String]
+        if let base = bases[pr.headRef].flatMap({ trees[$0] }) {
+            tree = trees[branches["main"]!] ?? [:]
+            for (path, text) in headTree where base[path] != text { tree[path] = text }
+            for path in base.keys where headTree[path] == nil { tree[path] = nil }
+        } else {
+            tree = headTree  // a branch made outside the fake: no base to diff against
+        }
         let oid = store(tree, on: "main")
         branches.removeValue(forKey: pr.headRef)
         mergeCommits[pr.number] = oid
