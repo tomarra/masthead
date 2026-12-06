@@ -10,11 +10,11 @@ public struct PostDate: Hashable, Comparable, Codable, Sendable, CustomStringCon
     /// The site's timezone. Publish stamps "today" here.
     public static let siteTimeZone = TimeZone(identifier: "America/Chicago")!
 
-    /// The timezone Jekyll builds the site in: `_config.yml`'s `timezone:`, or the Pages runner's UTC
-    /// when it sets none (it doesn't today). Jekyll moves a front-matter time with an offset into this
-    /// zone before taking the URL's day, so `20:32:00 -0600` on Dec 3 is built as `/12/04/` in UTC.
-    /// A fixture test fails if the site's `timezone:` stops matching this.
-    public static let buildTimeZone = TimeZone(identifier: "UTC")!
+    /// The timezone Jekyll builds the site in: `_config.yml`'s `timezone:` (America/Chicago), or the
+    /// Pages runner's UTC if it ever set none. Jekyll moves a front-matter time with an offset into
+    /// this zone before taking the URL's day: in UTC, `20:32:00 -0600` on Dec 3 would build as
+    /// `/12/04/`. A fixture test fails if the site's `timezone:` stops matching this.
+    public static let buildTimeZone = TimeZone(identifier: "America/Chicago")!
 
     public init(year: Int, month: Int, day: Int) {
         self.year = year
@@ -41,13 +41,10 @@ public struct PostDate: Hashable, Comparable, Codable, Sendable, CustomStringCon
         return PostDate(year: c.year!, month: c.month!, day: c.day!)
     }
 
-    /// The date and time it is now in the site's timezone, as Publish stamps them. The time carries
-    /// no offset: Jekyll reads it in its build timezone and keeps the day, so the URL always matches
-    /// the filename. With an offset, an evening post would go live under the next day's URL whenever
-    /// the build timezone (`buildTimeZone`) isn't the site's.
+    /// The date and time it is now in the site's timezone, as Publish stamps them, with its offset.
+    /// The site builds in the same zone (`buildTimeZone`), so the URL keeps the filename's day.
     public static func stamp(now: Date = .now, in timeZone: TimeZone = siteTimeZone) -> (date: PostDate, time: PostTime) {
-        let time = PostTime(now: now, in: timeZone)
-        return (today(now: now, in: timeZone), PostTime(hour: time.hour, minute: time.minute, second: time.second))
+        (today(now: now, in: timeZone), PostTime(now: now, in: timeZone))
     }
 
     /// The day Jekyll builds for this date and time: a time with an offset is moved into
