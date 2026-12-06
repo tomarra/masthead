@@ -33,4 +33,15 @@ struct SiteConfigurationTests {
         try config.setSocialLinks(links)
         #expect(try config.socialLinks().count == 2)
     }
+    @Test func socialLinkWithFragmentStaysEditable() throws {
+        let original = "social:\n  - { icon: \"a\", label: \"About\", link: \"https://tomarra.com/#about\" }\n"
+        var config = try SiteConfiguration(text: original)
+        var links = try config.socialLinks()
+        links.append(.init(icon: "b", label: "B", link: "https://b.test"))
+        try config.setSocialLinks(links)
+        #expect(try config.socialLinks().map(\.link) == ["https://tomarra.com/#about", "https://b.test"])
+        #expect(SiteConfiguration.hasComment("  - { link: 'x' } # note"))
+        #expect(SiteConfiguration.hasComment("# whole line"))
+        #expect(!SiteConfiguration.hasComment("  - { link: \"https://x.test/ #y\" }"))
+    }
 }

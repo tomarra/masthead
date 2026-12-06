@@ -16,6 +16,12 @@ struct LiquidTests {
         let html = HTMLRenderer.render(markdown: Liquid.prepare("Hello {{ page.title }} and {% include x.html %}."))
         #expect(html == "<p>Hello <span class=\"masthead-liquid\">{{ page.title }}</span> and <span class=\"masthead-liquid\">{% include x.html %}</span>.</p>\n")
     }
+
+    @Test("A Liquid tag across lines is one chip")
+    func multilineChip() {
+        let prepared = Liquid.prepare("{% include figure.html\n  src=\"a.webp\" %}")
+        #expect(prepared == "<span class=\"masthead-liquid\">{% include figure.html\n  src=\"a.webp\" %}</span>")
+    }
 }
 
 @Suite("HTML rendering")
@@ -46,6 +52,14 @@ struct HTMLRendererTests {
     ])
     func typography(input: String, output: String) {
         #expect(Typography.smarten(input) == output)
+    }
+
+    @Test("A quote right after emphasis or a link closes, as kramdown's does")
+    func quotesAfterMarkup() {
+        #expect(HTMLRenderer.render(markdown: "*Tom*'s bike") == "<p><em>Tom</em>’s bike</p>\n")
+        #expect(HTMLRenderer.render(markdown: "[Apple](https://apple.com)'s \"[news](https://x.test)\"")
+                == "<p><a href=\"https://apple.com\">Apple</a>’s “<a href=\"https://x.test\">news</a>”</p>\n")
+        #expect(HTMLRenderer.render(markdown: "*\"Quoted\"*") == "<p><em>“Quoted”</em></p>\n")
     }
 
     @Test("Code is escaped and not smartened")

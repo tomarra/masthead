@@ -73,7 +73,8 @@ public enum LinkEditor {
     }
 
     /// Characters that can't sit right before a URL without being part of a longer one.
-    private static let urlBody = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~:/?#@!$&*+,;=%"))
+    /// `*` and `_` aren't among them: they're emphasis around a bare URL, as in `**https://…**`.
+    private static let urlBody = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-.~:/?#@!$&+,;=%"))
 
     private static func isURLCharacter(_ c: Character) -> Bool {
         c.unicodeScalars.allSatisfy { urlBody.contains($0) }
@@ -98,7 +99,8 @@ public enum LinkEditor {
     private static func classify(_ url: Range<String.Index>, in text: String) -> Occurrence {
         let lineStart = text[..<url.lowerBound].lastIndex(where: \.isNewline).map { text.index(after: $0) } ?? text.startIndex
         let lineEnd = text[url.upperBound...].firstIndex(where: \.isNewline) ?? text.endIndex
-        let lineNumber = text[..<url.lowerBound].reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+        // `\r\n` is one Character, so count it as well as `\n`.
+        let lineNumber = text[..<url.lowerBound].reduce(1) { $1 == "\n" || $1 == "\r\n" ? $0 + 1 : $0 }
         let before = text[lineStart..<url.lowerBound]
         func make(_ kind: Kind, _ span: Range<String.Index>, text words: String? = nil, bracketed: Bool = false) -> Occurrence {
             Occurrence(kind: kind, urlRange: url, span: span, text: words, line: lineNumber, isBracketed: bracketed)
@@ -174,7 +176,7 @@ public enum LinkEditor {
         while index > text.startIndex {
             index = text.index(before: index)
             let c = text[index]
-            if c == "\n", index > text.startIndex, text[text.index(before: index)] == "\n" { return nil }  // paragraph break
+            if c.isNewline, index > text.startIndex, text[text.index(before: index)].isNewline { return nil }  // paragraph break
             if c == "]" { depth += 1 }
             if c == "[" {
                 if depth == 0 { return index }
@@ -212,11 +214,34 @@ public enum LinkEditor {
         var result = text
         for occurrence in found.reversed() {
             var replacement = newURL
-            if (occurrence.kind == .inline || occurrence.kind == .image), !occurrence.isBracketed,
-               newURL.contains(where: { $0.isWhitespace || $0 == "(" || $0 == ")" }) {
-                replacement = "<\(newURL)>"
+            if occurrence.kind == .inline || occurrence.kind == .image {
+                if !occurrence.isBracketed, newURL.contains(where: { $0.isWhitespace || $0 == "(" || $0 == ")" }) {
+                    replacement = "<\(newURL)>"
+                }
+            } else {
+                // Elsewhere a space ends the URL (a bare link, an autolink, a front-matter value) and a
+                // quote ends an HTML attribute, so encode them.
+                replacement = Self.encodedForContext(newURL)
             }
             result.replaceSubrange(occurrence.urlRange, with: replacement)
+        }
+        return result
+    }
+
+    /// Spaces, quotes and angle brackets percent-encoded, so the URL can't end early or break out of
+    /// an attribute or `<…>`.
+    static func encodedForContext(_ url: String) -> String {
+        var result = ""
+        for ch in url {
+            switch ch {
+            case " ": result += "%20"
+            case "\"": result += "%22"
+            case "<": result += "%3C"
+            case ">": result += "%3E"
+            default:
+                if ch.isWhitespace { result += ch.unicodeScalars.map { String(format: "%%%02X", $0.value) }.joined() }
+                else { result.append(ch) }
+            }
         }
         return result
     }

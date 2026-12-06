@@ -55,7 +55,7 @@ public struct SiteConfiguration {
         while end < lines.count, lines[end].hasPrefix(" ") { end += 1 }
         let oldLines = Array(lines[(start + 1)..<end])
         // Refuse unfamiliar comment-bearing flow syntax rather than erase its comments.
-        guard !oldLines.contains(where: { $0.contains("#") }) else { throw Problem.unsupported("social comments") }
+        guard !oldLines.contains(where: Self.hasComment) else { throw Problem.unsupported("social comments") }
         let replacement = links.isEmpty ? ["social: []"] : ["social:"] + links.map {
             "  - { icon: " + FrontMatter.doubleQuoted($0.icon) + ", label: " + FrontMatter.doubleQuoted($0.label) + ", link: " + FrontMatter.doubleQuoted($0.link) + " }"
         }
@@ -66,6 +66,27 @@ public struct SiteConfiguration {
             throw Problem.unsupported("social")
         }
         text = candidate
+    }
+
+    /// A YAML comment on the line: a `#` at its start or after whitespace, outside quotes. A `#` in a
+    /// URL (`https://x.com/#about`) isn't one.
+    static func hasComment(_ line: String) -> Bool {
+        var quote: Character?
+        var previous: Character = " "
+        var escaped = false
+        for ch in line {
+            if let open = quote {
+                if open == "\"", ch == "\\", !escaped { escaped = true; previous = ch; continue }
+                if ch == open, !escaped { quote = nil }
+                escaped = false
+            } else if ch == "\"" || ch == "'" {
+                quote = ch
+            } else if ch == "#", previous == " " || previous == "\t" {
+                return true
+            }
+            previous = ch
+        }
+        return false
     }
 
     public mutating func set(_ value: String, for path: String) throws {

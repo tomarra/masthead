@@ -13,6 +13,21 @@ struct LinkEditorTests {
 
     // MARK: Inline links
 
+    @Test("A bare URL in emphasis is found; CRLF files get real line numbers")
+    func emphasisAndCRLF() throws {
+        let text = "---\r\nlayout: post\r\n---\r\nFirst.\r\n\r\nSee **https://old.test/a** now.\r\n"
+        let found = LinkEditor.occurrences(of: "https://old.test/a", in: text)
+        #expect(found.count == 1)
+        #expect(found.first?.line == 6)
+    }
+
+    @Test("A replacement with spaces or quotes is encoded outside (…), so it can't break the link")
+    func encodedReplacement() throws {
+        let text = "---\nlayout: link_post\nlink_url: https://old.test\n---\n<a href=\"https://old.test\">x</a> and <https://old.test>\n"
+        let result = try LinkEditor.replacing("https://old.test", with: "https://new.test/a b\"c", in: text)
+        #expect(result == "---\nlayout: link_post\nlink_url: https://new.test/a%20b%22c\n---\n<a href=\"https://new.test/a%20b%22c\">x</a> and <https://new.test/a%20b%22c>\n")
+    }
+
     @Test("Inline link: Replace swaps the URL only; Unlink keeps the words")
     func inline() throws {
         let text = Self.post("I use [Backblaze](\(Self.old)) for backups.\n")

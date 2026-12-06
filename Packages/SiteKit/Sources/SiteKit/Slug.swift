@@ -40,9 +40,8 @@ public enum Slug {
     private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._")
 
     static func words(in text: String) -> [String] {
-        // Fold accents (é → e) so the slug stays ASCII.
-        let folded = text.applyingTransform(.toLatin, reverse: false)?
-            .applyingTransform(.stripDiacritics, reverse: false) ?? text
+        // Fold to ASCII (é → e, ß → ss, Æ → AE, Ø → O, Ł → L) so the slug keeps every letter it can.
+        let folded = text.applyingTransform(StringTransform("Any-Latin; Latin-ASCII"), reverse: false) ?? text
         let chars = Array(folded)
         var words: [String] = []
         var word = ""

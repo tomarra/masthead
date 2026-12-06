@@ -11,11 +11,15 @@ public enum PostImage {
 
     /// The image markdown in the site's house style. Ends without a newline.
     public static func markdown(filename: String, alt: String, caption: String? = nil) -> String {
-        let alt = alt.replacingOccurrences(of: "\n", with: " ")
+        var alt = alt.replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
+        // A trailing backslash would escape the closing `]`.
+        while alt.hasSuffix("\\") { alt.removeLast() }
         var block = "![\(alt)]({{site.baseurl}}/\(repoPath(filename)))"
         if let caption = caption?.trimmingCharacters(in: .whitespacesAndNewlines), !caption.isEmpty {
-            block += "\n_\(caption.replacingOccurrences(of: "\n", with: " "))_"
+            // An underscore inside would end the `_…_` emphasis early.
+            let escaped = caption.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "_", with: "\\_")
+            block += "\n_\(escaped)_"
         }
         return block
     }

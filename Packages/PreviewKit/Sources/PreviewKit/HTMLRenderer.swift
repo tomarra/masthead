@@ -15,6 +15,8 @@ private struct Walker: MarkupWalker {
     var result = ""
     /// Set while inside a tight list, where paragraphs render without `<p>`.
     var tightList = false
+    /// The last character of text written in the current block, for smart quotes that follow markup.
+    var lastCharacter: Character?
 
     // MARK: Blocks
 
@@ -30,6 +32,7 @@ private struct Walker: MarkupWalker {
     }
 
     mutating func visitHeading(_ node: Heading) {
+        lastCharacter = nil
         result += "<h\(node.level)>"
         descendInto(node)
         result += "</h\(node.level)>\n"
@@ -44,6 +47,7 @@ private struct Walker: MarkupWalker {
     }
 
     mutating func visitParagraph(_ node: Paragraph) {
+        lastCharacter = nil
         if tightList && node.parent is ListItem {
             descendInto(node)
             result += "\n"
@@ -98,6 +102,7 @@ private struct Walker: MarkupWalker {
         result += "<table>\n<thead>\n<tr>\n"
         for cell in node.head.cells {
             result += "<th>"
+            lastCharacter = nil
             descendInto(cell)
             result += "</th>\n"
         }
@@ -106,6 +111,7 @@ private struct Walker: MarkupWalker {
             result += "<tr>\n"
             for cell in row.cells {
                 result += "<td>"
+                lastCharacter = nil
                 descendInto(cell)
                 result += "</td>\n"
             }
@@ -117,7 +123,9 @@ private struct Walker: MarkupWalker {
     // MARK: Inlines
 
     mutating func visitText(_ node: Text) {
-        result += escape(Typography.smarten(node.string))
+        let text = Typography.smarten(node.string, after: lastCharacter)
+        if let last = text.last { lastCharacter = last }
+        result += escape(text)
     }
 
     mutating func visitEmphasis(_ node: Emphasis) {
@@ -140,6 +148,7 @@ private struct Walker: MarkupWalker {
 
     mutating func visitInlineCode(_ node: InlineCode) {
         result += "<code>\(escape(node.code))</code>"
+        if let last = node.code.last { lastCharacter = last }
     }
 
     mutating func visitLink(_ node: Link) {
@@ -161,10 +170,12 @@ private struct Walker: MarkupWalker {
     }
 
     mutating func visitSoftBreak(_ node: SoftBreak) {
+        lastCharacter = " "
         result += "\n"
     }
 
     mutating func visitLineBreak(_ node: LineBreak) {
+        lastCharacter = " "
         result += "<br />\n"
     }
 

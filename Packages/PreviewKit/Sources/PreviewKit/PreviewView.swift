@@ -42,18 +42,29 @@ enum LocalImages {
 final class LocalImageHandler: NSObject, WKURLSchemeHandler {
     var files: [String: URL] = [:]
 
+    /// Tasks WebKit stopped while their file was being read: they mustn't be answered.
+    private var stopped: Set<ObjectIdentifier> = []
+
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, let file = files[url.lastPathComponent],
-              let data = try? Data(contentsOf: file) else {
+        guard let url = task.request.url, let file = files[url.lastPathComponent] else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        task.didReceive(URLResponse(url: url, mimeType: "image/webp", expectedContentLength: data.count, textEncodingName: nil))
-        task.didReceive(data)
-        task.didFinish()
+        let id = ObjectIdentifier(task)
+        // Read off the main thread: a post with several large images would stall typing.
+        Task {
+            let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: file) }.value
+            guard stopped.remove(id) == nil else { return }
+            guard let data else { return task.didFailWithError(URLError(.fileDoesNotExist)) }
+            task.didReceive(URLResponse(url: url, mimeType: "image/webp", expectedContentLength: data.count, textEncodingName: nil))
+            task.didReceive(data)
+            task.didFinish()
+        }
     }
 
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+        stopped.insert(ObjectIdentifier(task))
+    }
 }
 
 @MainActor
@@ -70,20 +81,49 @@ final class PreviewCoordinator: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
-        #if os(macOS)
-        NSWorkspace.shared.open(url)
-        #else
-        await UIApplication.shared.open(url)
-        #endif
-        return .cancel
+        guard let url = action.request.url else { return .cancel }
+        let decision = Self.policy(for: url, isLinkClick: action.navigationType == .linkActivated,
+                                   isMainFrame: action.targetFrame?.isMainFrame ?? true, page: webView.url, base: lastBaseURL)
+        if decision == .openOutside {
+            #if os(macOS)
+            NSWorkspace.shared.open(url)
+            #else
+            await UIApplication.shared.open(url)
+            #endif
+        }
+        return decision == .allow ? .allow : .cancel
+    }
+
+    enum Decision: Equatable { case allow, openOutside, block }
+
+    /// The preview shows only its own page: its loads, in-page jumps (footnotes, `#section`) and
+    /// embeds in frames. A link click opens web and mail links in the browser; anything else that
+    /// would take the page somewhere (a `<meta refresh>`, a script, a `file:` link) is blocked.
+    nonisolated static func policy(for url: URL, isLinkClick: Bool, isMainFrame: Bool, page: URL?, base: URL?) -> Decision {
+        func withoutFragment(_ url: URL?) -> String? {
+            guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            parts.fragment = nil
+            return parts.string
+        }
+        let here = withoutFragment(url)
+        let isThisPage = here != nil && (here == withoutFragment(page) || here == withoutFragment(base) || url.absoluteString == "about:blank")
+        if isLinkClick {
+            if isThisPage, url.fragment != nil { return .allow }
+            return ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .openOutside : .block
+        }
+        if !isMainFrame { return .allow }
+        return isThisPage ? .allow : .block
     }
 
     /// Where the page was scrolled before a reload, restored once the new page loads.
     private var pendingScroll: Double?
 
+    /// The base URL of the page being shown, which its own loads navigate to.
+    private var lastBaseURL: URL?
+
     func load(_ html: String, baseURL: URL, into webView: WKWebView) {
         guard html != lastHTML else { return }
+        lastBaseURL = baseURL
         let isReload = lastHTML != nil
         lastHTML = html
         guard isReload else {
@@ -98,7 +138,17 @@ final class PreviewCoordinator: NSObject, WKNavigationDelegate {
         }
     }
 
+    #if os(macOS)
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        webView.isHidden = false
+    }
+    #endif
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        #if os(macOS)
+        // Hidden until the first page is in: an empty WKWebView draws white, a flash in dark mode.
+        webView.isHidden = false
+        #endif
         guard let y = pendingScroll, y > 0 else { return }
         pendingScroll = nil
         webView.evaluateJavaScript("window.scrollTo(0, \(y))")
@@ -114,7 +164,9 @@ private struct WebView: NSViewRepresentable {
     func makeCoordinator() -> PreviewCoordinator { PreviewCoordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
-        context.coordinator.makeWebView()
+        let view = context.coordinator.makeWebView()
+        view.isHidden = true
+        return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {

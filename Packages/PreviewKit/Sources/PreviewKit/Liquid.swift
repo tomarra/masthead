@@ -9,7 +9,8 @@ public enum Liquid {
 
     /// Run before markdown parsing, as Jekyll does.
     public static func prepare(_ markdown: String) -> String {
-        resolveBaseURL(in: markdown).replacing(/\{\{.*?\}\}|\{%.*?%\}/) { match in
+        // A tag may span lines, as `{% include x.html\n  arg="y" %}` does.
+        resolveBaseURL(in: markdown).replacing(/\{\{.*?\}\}|\{%.*?%\}/.dotMatchesNewlines()) { match in
             "<span class=\"masthead-liquid\">\(escape(String(match.output)))</span>"
         }
     }

@@ -98,7 +98,7 @@ public struct PostTime: Hashable, Comparable, Codable, Sendable, CustomStringCon
     /// The time in a front-matter date: `2026-12-03 14:32`, `2026-12-03 14:32:00 -0600`,
     /// `2026-12-03T14:32:00-06:00` and the like. Nil for a bare date or anything unreadable.
     public init?(parsingDate text: String) {
-        let pattern = /^\s*\d{4}-\d{1,2}-\d{1,2}(?:[Tt]|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?\s*$/
+        let pattern = /^\s*\d{4}-\d{1,2}-\d{1,2}(?:[Tt]|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?\s*$/
         guard let m = text.wholeMatch(of: pattern), let h = Int(m.output.1), let min = Int(m.output.2),
               (0...23).contains(h), (0...59).contains(min) else { return nil }
         let sec = m.output.3.flatMap { Int($0) } ?? 0
@@ -107,8 +107,10 @@ public struct PostTime: Hashable, Comparable, Codable, Sendable, CustomStringCon
             if zone == "Z" {
                 offset = 0
             } else {
+                // `-0600`, `-06:00` or just `-06`.
                 let digits = zone.dropFirst().filter(\.isNumber)
-                let value = (Int(digits.prefix(2)) ?? 0) * 3600 + (Int(digits.suffix(2)) ?? 0) * 60
+                let minutes = digits.count > 2 ? Int(digits.suffix(2)) ?? 0 : 0
+                let value = (Int(digits.prefix(2)) ?? 0) * 3600 + minutes * 60
                 offset = zone.first == "-" ? -value : value
             }
         }

@@ -22,6 +22,22 @@ struct PostEditingTests {
 
     """
 
+    @Test("A block scalar with a blank line is read whole, and replacing it leaves nothing behind")
+    func blockScalarWithBlankLine() throws {
+        var post = try Post(parsing: "---\nlayout: post\ntitle: T\ndescription: |\n  para one\n\n  para two\ndate: 2026-01-02\n---\nBody\n")
+        #expect(post.description?.hasPrefix("para one\n\npara two") == true)
+        post.description = "new"
+        #expect(post.serialized() == "---\nlayout: post\ntitle: T\ndescription: new\ndate: 2026-01-02\n---\nBody\n")
+    }
+
+    @Test("Line and paragraph separators in a title are escaped, so it reads back the same")
+    func unicodeSeparators() throws {
+        var post = try Post(parsing: "---\nlayout: post\ntitle: T\n---\nBody\n")
+        post.title = "One\u{2028}Two"
+        #expect(post.title == "One\u{2028}Two")
+        #expect(post.serialized().contains("title: \"One\\LTwo\""))
+    }
+
     @Test("Changing the title touches only the title line")
     func changeTitle() throws {
         var post = try Post(parsing: Self.happyValley)

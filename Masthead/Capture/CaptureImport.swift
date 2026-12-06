@@ -83,7 +83,8 @@ extension Drafts {
         for block in blocks { draft.text = MarkdownEditorProxy.appendingBlock(block, to: draft.text) }
         draft.appendedCaptures.append(capture.id)
         draft.updatedAt = now()
-        try store.save(draft)
+        // Text from outside the editor: keep what it replaces in History, as other outside edits do.
+        try store.save(draft, keepingRevision: true)
         adoptAppended(draft)
     }
 
