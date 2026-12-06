@@ -64,6 +64,30 @@ struct PublishTests {
         #expect(status.spelling.first?.lines == [9, 12])
     }
 
+    @Test("Failing checks' errors come with their file and line; the runner's exit-code line is dropped")
+    func checkProblems() async throws {
+        let github = InMemoryGitHub()
+        let draft = await synced(github)
+        let head = try #require(draft.remote?.headOid), path = try #require(draft.remote?.path)
+        github.setChecks([Self.run(8, "Validate Build", .failure, notes: 3), Self.run(9, "Validate Posts", .failure, notes: 1),
+                          Self.run(10, "Validate Spelling", .success)], on: head,
+                         annotations: [
+                            8: [
+                                CheckAnnotation(path: path, line: 23, level: "failure", message: "Liquid error (line 15): undefined filter nosuchfilter"),
+                                CheckAnnotation(path: ".github", line: 1, level: "failure", message: "The Jekyll build failed; see the log for details."),
+                                CheckAnnotation(path: ".github", line: 1, level: "failure", message: "Process completed with exit code 1."),
+                            ],
+                            9: [CheckAnnotation(path: path, line: 9, level: "failure", message: "images/posts/x.webp doesn't exist")],
+                         ])
+        let status = try #require(try await publisher(github).status(of: draft))
+        #expect(status.stage == .checksFailing)
+        #expect(status.problems == [
+            PublishStatus.Problem(check: "Validate Build", message: "Liquid error (line 15): undefined filter nosuchfilter", path: path, line: 23),
+            PublishStatus.Problem(check: "Validate Build", message: "The Jekyll build failed; see the log for details."),
+            PublishStatus.Problem(check: "Validate Posts", message: "images/posts/x.webp doesn't exist", path: path, line: 9),
+        ])
+    }
+
     @Test("Publish stamps today, renames the file, marks the PR ready, and queues auto-merge while checks run")
     func publishQueuesAutoMerge() async throws {
         let github = InMemoryGitHub()

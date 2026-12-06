@@ -230,15 +230,9 @@ struct PublishView: View {
                         .padding(.top, 16)
                 }
             }
-            if let status, !status.buildErrors.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("The site didn't build").font(.headline)
-                    ForEach(status.buildErrors, id: \.self) { Text($0).font(.callout.monospaced()).textSelection(.enabled) }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.orange.opacity(0.1), in: .rect(cornerRadius: 12))
-                .padding(.top, 16)
+            if let status, !status.problems.isEmpty {
+                CheckProblemsCard(problems: status.problems, postPath: draft.remote?.path ?? draft.path.repoPath)
+                    .padding(.top, 16)
             }
             if status?.stage == .live {
                 LiveBanner(url: liveURL(draft)) {
@@ -484,5 +478,47 @@ struct LiveBanner: View {
         }
         .padding(16)
         .background(.green.opacity(0.1), in: .rect(cornerRadius: 12))
+    }
+}
+
+/// The errors failing checks reported, grouped by check, each with its file and line when known.
+struct CheckProblemsCard: View {
+    let problems: [PublishStatus.Problem]
+    /// The draft's own file, shown as just "Line 12".
+    var postPath: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(checks, id: \.self) { check in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(Self.title(for: check)).font(.headline)
+                    ForEach(problems.filter { $0.check == check }) { problem in
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let location = location(of: problem) {
+                                Text(location).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                            Text(problem.message).font(.callout.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.1), in: .rect(cornerRadius: 12))
+    }
+
+    private var checks: [String] {
+        problems.map(\.check).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    static func title(for check: String) -> String {
+        check == "Validate Build" ? "The site didn't build" : "\(check) failed"
+    }
+
+    private func location(of problem: PublishStatus.Problem) -> String? {
+        guard let path = problem.path else { return nil }
+        if path == postPath { return problem.line.map { "Line \($0)" } }
+        return problem.line.map { "\(path):\($0)" } ?? path
     }
 }

@@ -122,15 +122,9 @@ struct ChorePullRequestView: View {
                     .background(.orange.opacity(0.08), in: .rect(cornerRadius: 12))
                     .padding(.top, 16)
                 }
-                if !status.buildErrors.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("The site didn't build").font(.headline)
-                        ForEach(status.buildErrors, id: \.self) { Text($0).font(.callout.monospaced()).textSelection(.enabled) }
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.orange.opacity(0.1), in: .rect(cornerRadius: 12))
-                    .padding(.top, 16)
+                if !status.problems.isEmpty {
+                    CheckProblemsCard(problems: status.problems)
+                        .padding(.top, 16)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity).padding()

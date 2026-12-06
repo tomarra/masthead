@@ -40,7 +40,7 @@ struct PublishNoticeTests {
         let pr = PullRequest(number: 101, nodeID: "PR_101", htmlURL: URL(string: "https://github.com/pr/101")!, title: "feat: Race Day",
                              state: mergedAt == nil ? .open : .merged, isDraft: false, headRef: "post/x", headSHA: "abc",
                              baseRef: "main", mergedAt: mergedAt)
-        return PublishStatus(pullRequest: pr, checks: [], spelling: [], buildErrors: [], deploy: nil, isLive: false,
+        return PublishStatus(pullRequest: pr, checks: [], spelling: [], problems: [], deploy: nil, isLive: false,
                              stage: stage, isReadyForReview: true)
     }
 
