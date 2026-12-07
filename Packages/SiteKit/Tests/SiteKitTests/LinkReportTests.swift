@@ -72,4 +72,54 @@ struct LinkReportTests {
         let body = "### Errors in a.md\n\n* [404] <https://x.test/a> | Not Found\n* [404] <https://x.test/a> | Not Found\n"
         #expect(LinkCheckReport.brokenLinks(in: body).count == 1)
     }
+
+    /// A report as the site's link check writes it since tomarra.github.io#113: the markdown list, then
+    /// the same links as JSON.
+    static let jsonReport = """
+    # Link Checker Report
+
+    2 broken links in 194 checked ([run](https://github.com/tomarra/tomarra.github.io/actions/runs/1)).
+
+    ## Errors per input
+
+    ### Errors in _posts/2014-08-15-Photo-Backups.md
+
+    * [404] <https://old.test/a> (at 13:4) | Rejected status code: 404 Not Found
+    * [ERR] </images/posts/nope.webp> (at 20:1) | File not found. Check if file exists and path is correct
+
+    <details><summary>Machine-readable report</summary>
+
+    ```json
+    {"version":1,"checked_at":"2026-12-06T18:21:38Z","total":194,"links":[{"path":"./_posts/2014-08-15-Photo-Backups.md","url":"https://old.test/a","status":"404","detail":"Rejected status code: 404 Not Found","line":13,"column":4},{"path":"_posts/2014-08-15-Photo-Backups.md","url":"/images/posts/nope.webp","status":"ERR","detail":"File not found. Check if file exists and path is correct","line":20,"column":1},{"path":"_pages/about.md","url":"https://slow.test/","status":"TIMEOUT","detail":"Timeout"}]}
+    ```
+
+    </details>
+    """
+
+    @Test("The JSON block wins over the markdown list, and records when the checker ran")
+    func machineReadable() throws {
+        let report = try #require(LinkCheckReport.MachineReadable(body: Self.jsonReport))
+        #expect(report.checkedAt == Date(timeIntervalSince1970: 1_796_581_298))
+        #expect(report.total == 194)
+        let links = LinkCheckReport.brokenLinks(in: Self.jsonReport)
+        #expect(links == [
+            BrokenLink(path: "_posts/2014-08-15-Photo-Backups.md", url: "https://old.test/a", status: .http(404),
+                       detail: "Rejected status code: 404 Not Found", line: 13, column: 4),
+            BrokenLink(path: "_posts/2014-08-15-Photo-Backups.md", url: "/images/posts/nope.webp", status: .error,
+                       detail: "File not found. Check if file exists and path is correct", line: 20, column: 1),
+            // Only in the JSON: it's what counts.
+            BrokenLink(path: "_pages/about.md", url: "https://slow.test/", status: .timeout, detail: "Timeout"),
+        ])
+    }
+
+    @Test("A clean run's JSON means no broken links; no JSON block falls back to the markdown")
+    func machineReadableFallbacks() throws {
+        let clean = "# Link Checker Report\n\nNo broken links in 194 checked.\n\n```json\n{\"version\":1,\"checked_at\":\"2026-12-06T18:21:38Z\",\"total\":194,\"links\":[]}\n```\n"
+        #expect(LinkCheckReport.brokenLinks(in: clean).isEmpty)
+        #expect(LinkCheckReport.MachineReadable(body: clean)?.checkedAt != nil)
+        #expect(LinkCheckReport.MachineReadable(body: try Self.report("issue-101.md")) == nil)
+        let unknownVersion = "```json\n{\"version\":2,\"links\":[]}\n```"
+        #expect(LinkCheckReport.MachineReadable(body: unknownVersion) == nil)
+    }
 }
+
