@@ -7,17 +7,17 @@ struct PostImageTests {
     @Test("Image markdown in the site's style, with the caption on the next line")
     func markdown() {
         #expect(PostImage.markdown(filename: "Bike.webp", alt: "On the bike") ==
-            "![On the bike]({{site.baseurl}}/images/posts/Bike.webp)")
+            "![On the bike](/images/posts/Bike.webp)")
         #expect(PostImage.markdown(filename: "Bike.webp", alt: "On the bike", caption: " Mile 30 ") ==
-            "![On the bike]({{site.baseurl}}/images/posts/Bike.webp)\n_Mile 30_")
+            "![On the bike](/images/posts/Bike.webp)\n_Mile 30_")
         #expect(PostImage.markdown(filename: "a.webp", alt: "a [b]\nc", caption: "  ") ==
-            "![a (b) c]({{site.baseurl}}/images/posts/a.webp)")
+            "![a (b) c](/images/posts/a.webp)")
     }
 
     @Test("Alt text can't escape its bracket, and a caption's underscores can't end it early")
     func escaping() {
         #expect(PostImage.markdown(filename: "a.webp", alt: "Path C:\\", caption: "snake_case names")
-                == "![Path C:]({{site.baseurl}}/images/posts/a.webp)\n_snake\\_case names_")
+                == "![Path C:](/images/posts/a.webp)\n_snake\\_case names_")
     }
 
     @Test("An image pair matches the markup in the Chicago Marathon post, byte for byte")
@@ -34,7 +34,7 @@ struct PostImageTests {
         #expect(PostImage.pairMarkdown([.init(filename: "a.webp", alt: "A \"big\" <day>", caption: " ")]) == """
         <div class="image-pair">
           <figure>
-            <img class="image-pair-img" src="{{site.baseurl}}/images/posts/a.webp" alt="A &quot;big&quot; &lt;day&gt;">
+            <img class="image-pair-img" src="/images/posts/a.webp" alt="A &quot;big&quot; &lt;day&gt;">
           </figure>
         </div>
         """)

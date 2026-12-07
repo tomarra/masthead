@@ -38,10 +38,10 @@ struct AddToDraftImportTests {
 
             Day two.
 
-            ![The lake]({{site.baseurl}}/images/posts/IMG_0042.webp)
+            ![The lake](/images/posts/IMG_0042.webp)
             _Calm water_
 
-            ![Dinner]({{site.baseurl}}/images/posts/IMG_0043.webp)
+            ![Dinner](/images/posts/IMG_0043.webp)
 
             """)
         #expect(after.images == before.images + ["IMG_0042.webp", "IMG_0043.webp"])
@@ -69,7 +69,7 @@ struct AddToDraftImportTests {
 
         let draft = try #require(drafts.draft(id))
         #expect(draft.images == ["Shot.webp", "Shot-2.webp"])
-        #expect(draft.body.hasSuffix("![One]({{site.baseurl}}/images/posts/Shot.webp)\n\n![Two]({{site.baseurl}}/images/posts/Shot-2.webp)\n"))
+        #expect(draft.body.hasSuffix("![One](/images/posts/Shot.webp)\n\n![Two](/images/posts/Shot-2.webp)\n"))
     }
 
     @Test("A capture the app quit before removing isn't appended a second time")
@@ -101,7 +101,7 @@ struct AddToDraftImportTests {
         #expect(drafts.importCaptures() == [capture.id])
         let draft = try #require(drafts.draft(capture.id))
         #expect(draft.layout == .post)
-        #expect(draft.body == "\n![The lake]({{site.baseurl}}/images/posts/IMG_0042.webp)\n")
+        #expect(draft.body == "\n![The lake](/images/posts/IMG_0042.webp)\n")
         #expect(draft.images == ["IMG_0042.webp"])
         #expect(captures.pending().isEmpty)
     }
