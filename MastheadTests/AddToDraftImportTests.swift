@@ -144,7 +144,7 @@ struct AddToDraftImportTests {
         try store.save(older)
 
         let drafts = Drafts(store: store, remote: InMemoryGitHub(), draftList: list, saveDelay: .milliseconds(10),
-                            live: StubLive(), now: { clock.now })
+                            live: StubLive(), build: nil, now: { clock.now })
         #expect(list.read().map(\.id) == [older.id], "written at launch")
         #expect(list.read().first?.kind == .note)
 

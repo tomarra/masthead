@@ -13,7 +13,8 @@ struct DraftsTests {
     static func drafts(_ github: InMemoryGitHub = InMemoryGitHub(), directory: URL? = nil,
                        idleDelay: Duration = .seconds(60)) -> (Drafts, InMemoryGitHub, DraftStore) {
         let store = DraftStore(directory: directory ?? URL.temporaryDirectory.appending(path: "drafts-tests-\(UUID().uuidString)"))
-        return (Drafts(store: store, remote: github, idleDelay: idleDelay, saveDelay: .milliseconds(10), live: StubLive()), github, store)
+        return (Drafts(store: store, remote: github, idleDelay: idleDelay, saveDelay: .milliseconds(10),
+                        live: StubLive(), build: nil), github, store)
     }
 
     static func titled(_ title: String, in drafts: Drafts, _ id: Draft.ID) {
@@ -248,7 +249,8 @@ struct DraftImagesTests {
     }
 }
 
-/// Every page answers: no network in tests.
+/// Every page answers: no network in tests. Tests also pass `build: nil`, so deploys are judged
+/// from workflow runs rather than the live site's `build.json`.
 struct StubLive: LiveCheck {
     func isLive(_ url: URL) async -> Bool { true }
 }

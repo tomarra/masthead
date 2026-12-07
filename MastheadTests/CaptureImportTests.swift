@@ -16,7 +16,8 @@ struct CaptureImportTests {
         let captures = CaptureStore(directory: URL.temporaryDirectory.appending(path: "captures-\(UUID().uuidString)"))
         let store = DraftStore(directory: draftDirectory ?? URL.temporaryDirectory.appending(path: "drafts-\(UUID().uuidString)"))
         let github = InMemoryGitHub()
-        let drafts = Drafts(store: store, remote: github, captures: captures, saveDelay: .milliseconds(10), live: StubLive())
+        let drafts = Drafts(store: store, remote: github, captures: captures, saveDelay: .milliseconds(10),
+                            live: StubLive(), build: nil)
         return (drafts, github, store, captures)
     }
 
