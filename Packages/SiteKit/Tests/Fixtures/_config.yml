@@ -58,6 +58,10 @@ hero:
 #-------------------------------
 # Build Settings
 markdown: kramdown
+# Fail the build on a Liquid typo instead of rendering it blank.
+liquid:
+  error_mode: strict
+  strict_filters: true
 # Post dates and times are read in this zone, so a post's URL day matches its filename.
 timezone: America/Chicago
 permalink: /:year/:month/:day/:title:output_ext
