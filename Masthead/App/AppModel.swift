@@ -101,8 +101,8 @@ struct Workspace {
     static func live(_ client: GitHubClient) -> Workspace {
         Workspace(library: Library(source: client),
                   drafts: Drafts(remote: client, captures: .shared(), draftList: .shared()),
-                  site: SiteMaintenance(remote: client),
-                  linkHealth: LinkHealth(remote: client),
+                  site: SiteMaintenance(remote: client, build: URLSessionSiteBuild()),
+                  linkHealth: LinkHealth(remote: client, build: URLSessionSiteBuild()),
                   activity: ActivityFeed(source: client))
     }
 }

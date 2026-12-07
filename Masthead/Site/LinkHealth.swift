@@ -34,8 +34,8 @@ final class LinkHealth {
     private let now: @Sendable () -> Date
 
     init(remote: (any LinkHealthRemote)?, archive: any ArchiveLookup = WaybackArchive(), live: (any LiveCheck)? = nil,
-         now: @escaping @Sendable () -> Date = { .now }) {
-        fixer = remote.map { LinkFixer(remote: $0, live: live, now: now) }
+         build: (any SiteBuildSource)? = nil, now: @escaping @Sendable () -> Date = { .now }) {
+        fixer = remote.map { LinkFixer(remote: $0, live: live, build: build, now: now) }
         self.archive = archive
         self.now = now
     }

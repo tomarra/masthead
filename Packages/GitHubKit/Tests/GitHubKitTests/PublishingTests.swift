@@ -97,4 +97,20 @@ struct PublishingTests {
         #expect(updated.timeIntervalSince(started) == 61)
         #expect(transport.requests.first?.url?.query() == "head_sha=\(sha)&per_page=10")
     }
+
+    @Test("Compare: whether one commit includes another")
+    func compare() async throws {
+        let older = "03939d5d8f3c84fcf404edec190ba1158f3e43e1", newer = "bc29c07"
+        let (client, transport) = client([
+            .init("GET", "\(Self.repoPath)/compare/\(older)...\(newer)", recording: "compare-ahead"),
+            .init("GET", "\(Self.repoPath)/compare/\(newer)...\(older)", recording: "compare-behind"),
+        ])
+        let ahead = try await client.compare(base: older, head: newer)
+        #expect(ahead == .ahead)
+        #expect(ahead.headIncludesBase)
+        let behind = try await client.compare(base: newer, head: older)
+        #expect(behind == .behind)
+        #expect(!behind.headIncludesBase)
+        #expect(transport.requests.first?.url?.query() == "per_page=1")
+    }
 }

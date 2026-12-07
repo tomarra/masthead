@@ -23,11 +23,12 @@ public struct SiteChores: Sendable {
     /// Tries at an edit when other commits keep landing first.
     static let attempts = 3
 
-    public init(remote: any DraftRemote, base: String = Site.defaultBranch, now: @escaping @Sendable () -> Date = { .now }) {
+    public init(remote: any DraftRemote, build: (any SiteBuildSource)? = nil, base: String = Site.defaultBranch,
+                now: @escaping @Sendable () -> Date = { .now }) {
         self.remote = remote
         self.base = base
         self.now = now
-        publisher = Publisher(remote: remote, base: base, now: now)
+        publisher = Publisher(remote: remote, build: build, base: base, now: now)
     }
 
     /// One maintenance change.
