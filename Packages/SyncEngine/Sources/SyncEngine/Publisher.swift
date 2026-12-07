@@ -39,11 +39,37 @@ public struct PublishStatus: Hashable, Sendable {
         public var id: String { issue.word }
     }
 
+    /// One error a failing check reported, such as a Liquid error from Validate Build or a missing
+    /// image from Validate Posts, with the file and line when the check gave them.
+    public struct Problem: Hashable, Sendable, Identifiable {
+        public let check: String
+        public let message: String
+        /// The repo file, such as `_posts/2026-12-03-Race.md`; nil when the check didn't name one.
+        public let path: String?
+        public let line: Int?
+        public var id: String { "\(check) \(path ?? "") \(line ?? 0) \(message)" }
+
+        public init(check: String, message: String, path: String? = nil, line: Int? = nil) {
+            self.check = check
+            self.message = message
+            self.path = path
+            self.line = line
+        }
+
+        /// GitHub files an annotation that names no file under `.github`, line 1.
+        init(check: String, annotation: CheckAnnotation) {
+            let located = !annotation.path.isEmpty && annotation.path != ".github"
+            self.init(check: check, message: annotation.message,
+                      path: located ? annotation.path : nil, line: located ? annotation.line : nil)
+        }
+    }
+
     public let pullRequest: PullRequest
     public let checks: [Check]
     public let spelling: [Spelling]
-    /// Messages from a failed build, where Jekyll left any.
-    public let buildErrors: [String]
+    /// Errors from failing checks other than spelling, in check order: what broke the build, a post's
+    /// front matter, and so on.
+    public let problems: [Problem]
     public let deploy: WorkflowRun?
     /// The permalink answered 200 after the deploy.
     public let isLive: Bool
@@ -115,7 +141,7 @@ public struct Publisher: Sendable {
         }
 
         var spelling: [PublishStatus.Spelling] = []
-        var buildErrors: [String] = []
+        var problems: [PublishStatus.Problem] = []
         for run in ordered where run.outcome == .failure && run.annotationCount > 0 {
             let notes = try await remote.annotations(checkRunID: run.id)
             if run.name == "Validate Spelling" {
@@ -127,9 +153,10 @@ public struct Publisher: Sendable {
                     lines[issue.word]!.1.append(note.line)
                 }
                 spelling = order.map { PublishStatus.Spelling(issue: lines[$0]!.0, lines: lines[$0]!.1.sorted()) }
-            } else if run.name == "Validate Build" {
-                buildErrors = notes.filter { $0.level == "failure" && !$0.message.hasPrefix("Process completed with exit code") }
-                    .map(\.message)
+            } else {
+                // The runner's own "Process completed with exit code 1" says nothing the check's name doesn't.
+                problems += notes.filter { $0.level == "failure" && !$0.message.hasPrefix("Process completed with exit code") }
+                    .map { PublishStatus.Problem(check: run.name, annotation: $0) }
             }
         }
 
@@ -186,7 +213,7 @@ public struct Publisher: Sendable {
             else if checks.isEmpty || checks.contains(where: { $0.outcome == .pending }) { isDraft ? .drafting : .checksRunning }
             else { isDraft ? .drafting : .readyToMerge }
         }
-        return PublishStatus(pullRequest: pr, checks: checks, spelling: spelling, buildErrors: buildErrors,
+        return PublishStatus(pullRequest: pr, checks: checks, spelling: spelling, problems: problems,
                              deploy: deploy, isLive: isLive, stage: stage, isReadyForReview: !isDraft)
     }
 
