@@ -151,4 +151,36 @@ struct SiteStylesTests {
         #expect(await failing.refreshed(now: t0.addingTimeInterval(3 * day)) == first, "not stale yet")
         #expect(await failing.refreshed(now: t0.addingTimeInterval(8 * day)) == first, "stale, but the download failed")
     }
+
+    @Test("Reads /assets/css/site.css: its font imports become font stylesheets, a 404 page is no stylesheet")
+    func stylesheetFile() throws {
+        let font = "https://fonts.googleapis.com/css2?family=Work+Sans:ital,wght@0,400;0,500;0,700;0,900;1,900&display=swap"
+        let file = "\u{FEFF}@import url(\"\(font)\");\n/*! MAIN */:root{--brand-color: #533feb}.post__title{font-size:2em}\n"
+        let styles = try #require(SiteStyles.parse(stylesheet: file, fetchedAt: Date(timeIntervalSince1970: 0)))
+        #expect(styles.fontStylesheets == [font])
+        #expect(styles.css == "/*! MAIN */:root{--brand-color: #533feb}.post__title{font-size:2em}")
+        #expect(SiteStyles.parse(stylesheet: "<!DOCTYPE html><html><title>404</title></html>") == nil)
+        #expect(SiteStyles.parse(stylesheet: "  ") == nil)
+    }
+
+    @Test("The store prefers the stylesheet file and falls back to the page when the file isn't served")
+    func stylesheetFirst() async throws {
+        let head = try Self.head()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let cssURL = URL(string: "https://tomarra.com/assets/css/site.css")!
+
+        let withFile = SiteStylesStore(cacheURL: FileManager.default.temporaryDirectory.appending(path: "styles-\(UUID().uuidString).json")) { url in
+            Data((url == cssURL ? ".from-file{color:red}" : head).utf8)
+        }
+        #expect(await withFile.refreshed(now: t0).css == ".from-file{color:red}")
+
+        let withoutFile = SiteStylesStore(cacheURL: FileManager.default.temporaryDirectory.appending(path: "styles-\(UUID().uuidString).json")) { url in
+            if url == cssURL { throw URLError(.fileDoesNotExist) }
+            return Data(head.utf8)
+        }
+        let fromPage = await withoutFile.refreshed(now: t0)
+        #expect(fromPage.css.contains(".post__title"))
+        #expect(fromPage.fontStylesheets.contains { $0.hasPrefix("https://fonts.googleapis.com/") })
+    }
 }
+

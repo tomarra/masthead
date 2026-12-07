@@ -1,7 +1,8 @@
 import Foundation
 
-/// The live site's compiled CSS. The site inlines its SCSS into a `<style>` in every page's head,
-/// so this reads it from the home page and keeps a copy, refreshed weekly.
+/// The live site's compiled CSS, kept as a copy and refreshed weekly. It comes from
+/// `/assets/css/site.css` (tomarra.github.io#115), or, while the site doesn't serve that, from the
+/// `<style>` the site inlines into every page's head.
 public struct SiteStyles: Codable, Hashable, Sendable {
     public let css: String
     /// Stylesheet links from the page head, such as Google Fonts.
@@ -35,6 +36,21 @@ public struct SiteStyles: Codable, Hashable, Sendable {
         now.timeIntervalSince(fetchedAt) > Self.refreshInterval
     }
 
+    /// Reads `/assets/css/site.css`: leading `@import url(…)` lines become font stylesheets, the rest
+    /// is the CSS. Nil for anything that isn't a stylesheet, such as the site's 404 page.
+    public static func parse(stylesheet text: String, fetchedAt: Date = .now) -> SiteStyles? {
+        var css = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if css.first == "\u{FEFF}" { css = css.dropFirst() }
+        guard !css.isEmpty, !css.hasPrefix("<") else { return nil }
+        var fonts: [String] = []
+        while let match = css.prefixMatch(of: /@import\s+url\(\s*["']?([^"')]+)["']?\s*\)\s*;\s*/) {
+            fonts.append(String(match.output.1))
+            css = css[match.range.upperBound...]
+        }
+        guard !css.isEmpty else { return nil }
+        return SiteStyles(css: String(css).trimmingCharacters(in: .whitespacesAndNewlines), fontStylesheets: fonts, fetchedAt: fetchedAt)
+    }
+
     /// Pulls the `<style>` blocks and stylesheet links out of a page's `<head>`.
     public static func extract(fromPage html: String, fetchedAt: Date = .now) -> SiteStyles? {
         let head = html.range(of: "</head>", options: .caseInsensitive).map { String(html[..<$0.lowerBound]) } ?? html
@@ -56,15 +72,20 @@ public struct SiteStyles: Codable, Hashable, Sendable {
 /// Loads, caches and refreshes `SiteStyles`.
 public struct SiteStylesStore: Sendable {
     public let cacheURL: URL
+    /// The site's stylesheet file, tried first.
+    public let stylesheetURL: URL
+    /// A page whose head inlines the styles, for when the file isn't there.
     public let pageURL: URL
     let load: @Sendable (URL) async throws -> Data
 
     public init(
         cacheURL: URL = URL.cachesDirectory.appending(path: "Masthead/site-styles.json"),
+        stylesheetURL: URL = URL(string: "https://tomarra.com/assets/css/site.css")!,
         pageURL: URL = URL(string: "https://tomarra.com/")!,
         load: @escaping @Sendable (URL) async throws -> Data = { try await URLSession.shared.data(from: $0).0 }
     ) {
         self.cacheURL = cacheURL
+        self.stylesheetURL = stylesheetURL
         self.pageURL = pageURL
         self.load = load
     }
@@ -82,13 +103,21 @@ public struct SiteStylesStore: Sendable {
         let current = cached()
         guard force || current.isStale(now: now) else { return current }
         do {
-            let page = String(decoding: try await load(pageURL), as: UTF8.self)
-            guard let styles = SiteStyles.extract(fromPage: page, fetchedAt: now) else { return current }
+            guard let styles = try await download(now: now) else { return current }
             try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(styles).write(to: cacheURL, options: .atomic)
             return styles
         } catch {
             return current
         }
+    }
+
+    /// The stylesheet file when the site serves one, otherwise the page's inline styles.
+    private func download(now: Date) async throws -> SiteStyles? {
+        if let data = try? await load(stylesheetURL),
+           let styles = SiteStyles.parse(stylesheet: String(decoding: data, as: UTF8.self), fetchedAt: now) {
+            return styles
+        }
+        return SiteStyles.extract(fromPage: String(decoding: try await load(pageURL), as: UTF8.self), fetchedAt: now)
     }
 }
