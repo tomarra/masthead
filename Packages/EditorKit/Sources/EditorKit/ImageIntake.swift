@@ -100,10 +100,27 @@ final class MarkdownUITextView: UITextView {
         set { behavior.imageIntake = newValue }
     }
 
+    private static let pastedImageTypes = [
+        UTType.heic.identifier,
+        UTType.jpeg.identifier,
+        UTType.tiff.identifier,
+        UTType.png.identifier,
+    ]
+
     private var pastedImages: [Data] {
         let board = UIPasteboard.general
         guard board.hasImages, !board.hasStrings, !board.hasURLs else { return [] }
-        return (board.images ?? []).compactMap { $0.pngData() }
+        var result: [Data] = []
+        for index in 0..<board.numberOfItems {
+            let itemSet = IndexSet(integer: index)
+            if let data = Self.pastedImageTypes.lazy.compactMap({ board.data(forPasteboardType: $0, inItemSet: itemSet)?.first }).first {
+                result.append(data)
+            } else if let image = board.values(forPasteboardType: UTType.image.identifier, inItemSet: itemSet)?.first as? UIImage,
+                      let png = image.pngData() {
+                result.append(png)
+            }
+        }
+        return !result.isEmpty ? result : (board.images ?? []).compactMap { $0.pngData() }
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {

@@ -181,4 +181,25 @@ struct WriteModeTests {
         WriteStyler.apply(to: storage, tokens: tokens, fontSize: 14, flagged: [], active: WriteStyler.activeBlock(for: ns.range(of: "bold"), in: ns))
         #expect(size(ns.range(of: "**").location) > 1)
     }
+
+    @Test func crlfFrontMatterKeepsBodyStartAndBlocksTypingInFrontMatter() {
+        let crlf = "---\r\nlayout: post\r\n---\r\n\r\nBody.\r\n" as NSString
+        let bodyStart = MarkdownEditorProxy.bodyStart(in: crlf)
+        #expect(bodyStart == ("---\r\nlayout: post\r\n---\r\n" as NSString).length)
+        #expect(!MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: 5, length: 0), of: crlf))
+        #expect(MarkdownEditorProxy.isTypingAllowed(in: NSRange(location: bodyStart, length: 0), of: crlf))
+    }
+
+    @Test func activeImageLineKeepsAltTextUndimmed() {
+        let text = "![Kim]({{site.baseurl}}/images/posts/2025_Kim.webp)\n"
+        let ns = text as NSString
+        let storage = NSMutableAttributedString(string: text)
+        let tokens = MarkdownHighlighter.tokens(in: text)
+        let active = WriteStyler.activeBlock(for: ns.range(of: "Kim"), in: ns)
+        WriteStyler.apply(to: storage, tokens: tokens, fontSize: 14, flagged: [], active: active)
+        let altColor = storage.attribute(.foregroundColor, at: ns.range(of: "Kim").location, effectiveRange: nil) as? PlatformColor
+        let markerColor = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? PlatformColor
+        #expect(altColor == PlatformColor.labelColorCompat)
+        #expect(markerColor == PlatformColor.tertiaryLabelColorCompat)
+    }
 }

@@ -28,7 +28,8 @@ public struct PostDate: Hashable, Comparable, Codable, Sendable, CustomStringCon
         let parts = datePart.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0].count == 4,
               let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
-              (1...12).contains(m), (1...31).contains(d)
+              (1...12).contains(m), (1...31).contains(d),
+              DateComponents(calendar: Calendar(identifier: .gregorian), year: y, month: m, day: d).isValidDate
         else { return nil }
         self.init(year: y, month: m, day: d)
     }

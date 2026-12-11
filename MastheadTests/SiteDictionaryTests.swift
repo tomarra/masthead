@@ -86,4 +86,25 @@ struct SiteDictionaryTests {
         #expect(await dictionary.add("gamma"))
         #expect(site.pullRequest?.number != pr.number)
     }
+
+    @Test("Asset changes refresh chore PR status and surface reviewed-edit errors")
+    func applyAssetsRefreshesStatus() async throws {
+        let github = InMemoryGitHub(main: ["assets/Tom_Arra_Resume.pdf": "%PDF-old"])
+        let site = SiteMaintenance(remote: github, now: { Date(timeIntervalSince1970: 1_796_342_400) })
+        let head = try #require(github.head("main"))
+        let ok = await site.applyAssets(
+            additions: [FileAddition(path: "assets/Tom_Arra_Resume.pdf", contents: Data("%PDF-new".utf8))],
+            deletions: [], expectedHead: head
+        )
+        #expect(ok)
+        #expect(site.pullRequest != nil)
+        #expect(site.status != nil)
+
+        let stale = await site.applyAssets(
+            additions: [FileAddition(path: "assets/Tom_Arra_Resume.pdf", contents: Data("%PDF-newer".utf8))],
+            deletions: [], expectedHead: head
+        )
+        #expect(!stale)
+        #expect(site.problem == ReviewedEditProblem.changed.errorDescription)
+    }
 }

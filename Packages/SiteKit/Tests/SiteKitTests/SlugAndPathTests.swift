@@ -59,6 +59,9 @@ struct SlugAndPathTests {
         #expect(PostDate(parsing: "2019-3-5")?.description == "2019-03-05")
         #expect(PostDate(parsing: "2026-06-22 08:00:00 -0500") == PostDate(year: 2026, month: 6, day: 22))
         #expect(PostDate(parsing: "2026-13-01") == nil)
+        #expect(PostDate(parsing: "2026-02-29") == nil)
+        #expect(PostDate(parsing: "2026-04-31") == nil)
+        #expect(PostDate(parsing: "2024-02-29") == PostDate(year: 2024, month: 2, day: 29))
         #expect(PostDate(parsing: "June 22") == nil)
     }
 

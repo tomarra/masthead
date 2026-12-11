@@ -23,14 +23,9 @@ struct SiteTextMaintenanceView: View {
     @State private var working = false
     @State private var problem: String?
     @State private var loadedPage: ManageSitePage?
-    /// Edited pages by path, kept while switching pages or Manage Site screens until committed or
-    /// discarded, so a Reload or another page never throws them away silently.
-    @State private var pageEdits: [String: String] = [:]
     /// The settings as loaded, to tell whether the form has unsaved edits.
     @State private var loadedSettings: [String: String] = [:]
     @State private var loadedSocial: [SiteConfiguration.SocialLink] = []
-    /// Settings edited before leaving the Settings screen, with the `_config.yml` they were made on.
-    @State private var settingsEdits: (base: String, settings: [String: String], social: [SiteConfiguration.SocialLink])?
     @State private var confirmsReload = false
 
     private var hasLoaded: Bool { loadedPage == page }
@@ -38,7 +33,7 @@ struct SiteTextMaintenanceView: View {
     private var hasUnsavedEdits: Bool {
         guard hasLoaded else { return false }
         switch page {
-        case .pages: return !pageEdits.isEmpty
+        case .pages: return !maintenance.pageEdits.isEmpty
         case .settings: return settingsChanged
         default: return false
         }
@@ -87,18 +82,19 @@ struct SiteTextMaintenanceView: View {
             }
             .focusedSceneValue(\.refreshAction, working ? nil : MenuAction { reload() })
             .task(id: page) { await load() }
+            .onDisappear { stashSettingsEdits() }
             .onChange(of: selected) { _, path in
-                if page == .pages { pageText = pageEdits[path] ?? files[path] ?? "" }
+                if page == .pages { pageText = maintenance.pageEdits[path] ?? files[path] ?? "" }
             }
             .onChange(of: pageText) { _, text in
                 guard page == .pages, hasLoaded, !selected.isEmpty, let original = files[selected] else { return }
-                pageEdits[selected] = text == original ? nil : text
+                maintenance.pageEdits[selected] = text == original ? nil : text
             }
             .confirmationDialog("Discard unsaved edits?", isPresented: $confirmsReload, titleVisibility: .visible) {
                 Button("Discard and Reload", role: .destructive) { Task { await load(discarding: true) } }
             } message: {
                 Text(page == .pages
-                     ? "Edits to \(pageEdits.count == 1 ? "1 page" : "\(pageEdits.count) pages") haven't been committed to the maintenance pull request."
+                     ? "Edits to \(maintenance.pageEdits.count == 1 ? "1 page" : "\(maintenance.pageEdits.count) pages") haven't been committed to the maintenance pull request."
                      : "Your settings changes haven't been committed to the maintenance pull request.")
             }
             .sheet(isPresented: $reviewing) { review }
@@ -157,7 +153,7 @@ struct SiteTextMaintenanceView: View {
             Picker("Page", selection: $selected) {
                 Text("Choose a page").tag("")
                 ForEach(files.keys.sorted(), id: \.self) { path in
-                    Text(pageEdits[path] == nil ? path : "\(path) (edited)").tag(path)
+                    Text(maintenance.pageEdits[path] == nil ? path : "\(path) (edited)").tag(path)
                 }
             }
             .fixedSize()
@@ -234,29 +230,44 @@ struct SiteTextMaintenanceView: View {
 
     // MARK: Loading and committing
 
+    private func stashSettingsEdits() {
+        if loadedPage == .settings, settingsChanged, let base = files["_config.yml"] {
+            maintenance.settingsEdits = .init(base: base, settings: settings, social: social)
+        } else if loadedPage == .settings {
+            maintenance.settingsEdits = nil
+        }
+    }
+
     /// `discarding`: drop this screen's unsaved edits instead of keeping them over the reload.
     private func load(discarding: Bool = false) async {
-        guard let chores = maintenance.chores, let source = maintenance.source else { problem = "Sign in to manage the site."; return }
+        guard let chores = maintenance.chores, let source = maintenance.source, let remote = maintenance.remote else {
+            problem = "Sign in to manage the site."
+            return
+        }
         let requested = page
         if discarding {
-            if requested == .pages { pageEdits = [:] }
-            if requested == .settings { settingsEdits = nil }
-        } else if loadedPage == .settings, settingsChanged, let base = files["_config.yml"] {
-            // Leaving Settings (or reloading it): keep the form's edits for when it's back.
-            settingsEdits = (base, settings, social)
+            if requested == .pages { maintenance.pageEdits = [:] }
+            if requested == .settings { maintenance.settingsEdits = nil }
+        } else {
+            stashSettingsEdits()
         }
         working = true
         defer { working = false }
         do {
             let pr = try await chores.openPullRequest()
-            let paths: [String]
-            if requested == .settings { paths = ["_config.yml"] }
-            else {
+            let read: [String: String]
+            if requested == .settings {
+                read = try await chores.read(["_config.yml"], pullRequest: pr)
+            } else {
+                let head = try await remote.branchHead(pr?.headRef ?? Site.defaultBranch)
                 let folder = requested == .tags ? "_posts" : "_pages"
-                paths = try await source.tree(ref: pr?.headSHA ?? Site.defaultBranch, path: folder)?.entries
-                    .filter { $0.type == "blob" && ($0.name.hasSuffix(".md") || $0.name.hasSuffix(".markdown")) }.map(\.path) ?? []
+                let entries = try await source.tree(ref: head, path: folder)?.entries
+                    .filter { $0.type == "blob" && ($0.name.hasSuffix(".md") || $0.name.hasSuffix(".markdown")) } ?? []
+                let blobs = entries.isEmpty ? [:] : try await source.blobs(oids: entries.map(\.oid), batchSize: 50)
+                read = Dictionary(uniqueKeysWithValues: entries.compactMap { entry in
+                    blobs[entry.oid]?.text.map { (entry.path, $0) }
+                })
             }
-            let read = try await chores.read(paths, pullRequest: pr)
             guard page == requested, !Task.isCancelled else { return }
             files = read; selected = ""; pageText = ""; replacement = ""
             if requested == .settings {
@@ -266,11 +277,11 @@ struct SiteTextMaintenanceView: View {
                 settings = loadedSettings
                 social = loadedSocial
                 // Edits made on this same file before leaving Settings come back.
-                if let kept = settingsEdits, kept.base == read["_config.yml"] {
+                if let kept = maintenance.settingsEdits, kept.base == read["_config.yml"] {
                     settings = kept.settings
                     social = kept.social
                 }
-                settingsEdits = nil
+                maintenance.settingsEdits = nil
             }
             loadedPage = requested
             problem = nil
@@ -304,8 +315,8 @@ struct SiteTextMaintenanceView: View {
         Task {
             if await maintenance.apply(edit) {
                 reviewing = false
-                for path in after.keys { pageEdits[path] = nil }
-                if page == .settings { settingsEdits = nil; loadedSettings = settings; loadedSocial = social }
+                for path in after.keys { maintenance.pageEdits[path] = nil }
+                if page == .settings { maintenance.settingsEdits = nil; loadedSettings = settings; loadedSocial = social }
                 await load()
             }
             else { problem = maintenance.problem }

@@ -25,7 +25,9 @@ public struct SiteAssetInventory: Sendable {
         var texts: [String] = []
         for file in textFiles {
             guard let text = blobs[file.oid]?.text else { throw GitHubError.unexpectedResponse("Could not scan \(file.path)") }
-            texts.append(text.removingPercentEncoding ?? text)
+            // Decode valid %XX runs without letting an unrelated '%' (e.g. CSS 100% or Liquid {%) fail the whole file.
+            let decoded = text.replacing(/(?:%[0-9A-Fa-f]{2})+/) { String($0.output).removingPercentEncoding ?? String($0.output) }
+            texts.append(decoded)
         }
         let referenced = Set(images.filter { image in texts.contains { $0.contains(image.name) } }.map(\.path))
         return Self(head: head, images: images.sorted { $0.path < $1.path }, referenced: referenced)
@@ -37,8 +39,8 @@ extension SiteChores {
     public func applyAssets(additions: [FileAddition], deletions: [String], expectedHead: String) async throws -> Applied {
         let paths = additions.map(\.path) + deletions
         guard !paths.isEmpty, Set(paths).count == paths.count,
-              paths.allSatisfy(Self.allowedAssetPath),
-              deletions.allSatisfy({ $0.hasPrefix("images/posts/") }) else { throw AssetProblem.invalidPath }
+              additions.allSatisfy({ Self.allowedAssetPath($0.path) }),
+              deletions.allSatisfy(Self.allowedDeletionPath) else { throw AssetProblem.invalidPath }
         for addition in additions {
             guard !addition.contents.isEmpty, addition.contents.count <= 20_000_000 else { throw AssetProblem.invalidData }
             if addition.path.hasSuffix(".webp") {
@@ -52,17 +54,41 @@ extension SiteChores {
         if let open { branch = open.headRef } else { branch = try await createBranch(from: head) }
         let commit = try await remote.commit(to: branch, expectedHeadOid: head, headline: "Update site assets", body: nil,
                                              additions: additions, deletions: deletions)
+        let title = "chore: update site assets"
         let pr: PullRequest
-        if let open { pr = try await remote.updatePullRequest(number: open.number, title: Self.combinedTitle) }
-        else { pr = try await remote.openPullRequest(title: "chore: update site assets", head: branch, base: base, body: Self.pullRequestBody, draft: false) }
+        if let open {
+            if open.title != title, open.title != Self.combinedTitle {
+                pr = try await remote.updatePullRequest(number: open.number, title: Self.combinedTitle)
+            } else {
+                pr = open
+            }
+        } else {
+            do {
+                pr = try await remote.openPullRequest(title: title, head: branch, base: base, body: Self.pullRequestBody, draft: false)
+            } catch GitHubError.pullRequestExists {
+                guard let existing = try await remote.openPullRequests(base: base).first(where: { $0.headRef == branch }) else {
+                    throw GitHubError.pullRequestExists
+                }
+                pr = existing
+            }
+        }
         return Applied(pullRequest: pr, commit: commit.oid)
     }
 
     public static func allowedAssetPath(_ path: String) -> Bool {
         if path == "assets/Tom_Arra_Resume.pdf" || path == "images/headshot.webp" { return true }
-        guard path.hasPrefix("images/posts/"), path.hasSuffix(".webp") else { return false }
+        return allowedPostImagePath(path, requireWebP: true)
+    }
+
+    public static func allowedDeletionPath(_ path: String) -> Bool {
+        allowedPostImagePath(path, requireWebP: false)
+    }
+
+    private static func allowedPostImagePath(_ path: String, requireWebP: Bool) -> Bool {
+        guard path.hasPrefix("images/posts/") else { return false }
+        if requireWebP, !path.hasSuffix(".webp") { return false }
         let name = String(path.dropFirst("images/posts/".count))
-        return !name.isEmpty && !name.contains("/") && !name.contains("\\") && !name.hasPrefix(".")
+        return !name.isEmpty && !name.contains("/") && !name.contains("\\") && !name.hasPrefix(".") && name != ".."
     }
 
     public enum AssetProblem: Error, LocalizedError {

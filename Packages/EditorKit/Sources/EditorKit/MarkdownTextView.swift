@@ -190,15 +190,26 @@ public final class MarkdownEditorProxy {
     /// and break the file. Unclosed front matter isn't hidden, so anything goes there.
     nonisolated static func isTypingAllowed(in range: NSRange, of text: NSString) -> Bool {
         let body = bodyStart(in: text)
-        guard body < text.length || text.hasSuffix("\n---\n") else { return true }
+        guard body < text.length || text.hasSuffix("\n---\n") || text.hasSuffix("\n---\r\n") else { return true }
         return range.location >= body
     }
 
     /// Where the body begins: after the closing `---` line, 0 without front matter, the end when unclosed.
     nonisolated static func bodyStart(in text: NSString) -> Int {
-        guard text.hasPrefix("---\n") else { return 0 }
-        let close = text.range(of: "\n---\n", range: NSRange(location: 3, length: text.length - 3))
-        return close.location == NSNotFound ? text.length : NSMaxRange(close)
+        let openLength: Int
+        if text.hasPrefix("---\r\n") { openLength = 5 }
+        else if text.hasPrefix("---\n") { openLength = 4 }
+        else { return 0 }
+
+        var location = openLength
+        while location < text.length {
+            let lineRange = text.lineRange(for: NSRange(location: location, length: 0))
+            let line = text.substring(with: lineRange)
+            if line == "---\n" || line == "---\r\n" { return NSMaxRange(lineRange) }
+            if line == "---" { return text.length }
+            location = NSMaxRange(lineRange)
+        }
+        return text.length
     }
 
     /// The block with the newlines that put it on its own paragraph between `before` and `after`.

@@ -334,9 +334,9 @@ final class Drafts {
         guard let syncer, var snapshot = draft(id), !snapshot.isMerged else { return }
         idleTasks[id]?.cancel()
         idleTasks[id] = nil
-        // Merge when green may have merged the PR since the last status read: committing now would
-        // land on a branch that's already merged, and the edits would never reach the site.
-        if snapshot.publishing?.mergeWhenGreen == true {
+        // A PR published from here may have merged since the last status read (auto-merge, or on
+        // the web): committing now would land on a merged branch and never reach the site.
+        if snapshot.publishing != nil {
             await refreshStatus(id)
             guard let current = draft(id), !current.isMerged else { return }
             snapshot = current
@@ -402,10 +402,14 @@ final class Drafts {
                 guard let current = draft(id), current == before.first(where: { $0.id == id }) else { return nil }
                 return current
             }
+            var mergedHere: [Draft.ID] = []
             for (id, removal) in result.removed {
                 guard let current = untouched(id) else { continue }
                 // A post published from here stays until its deploy is seen and it's dismissed.
-                if removal == .merged, current.publishing != nil { continue }
+                if removal == .merged, current.publishing != nil {
+                    if !current.isMerged { mergedHere.append(id) }
+                    continue
+                }
                 remove(id)
             }
             for updated in result.updated {
@@ -421,6 +425,9 @@ final class Drafts {
             problem = result.failures.isEmpty ? nil
                 : "Couldn't read \(result.failures.count == 1 ? "a draft PR" : "\(result.failures.count) draft PRs") from GitHub: "
                     + result.failures.joined(separator: "; ")
+            // Note any merges that happened elsewhere after Publish, splitting post-merge edits out
+            // before syncAllDirty() could commit to their merged branches.
+            for id in mergedHere { await refreshStatus(id) }
         } catch {
             problem = Session.describe(error)
             return
@@ -587,7 +594,10 @@ final class Drafts {
         // running, then sync what's left.
         await syncTasks[id]?.value
         await runSync(id)
-        guard let snapshot = draft(id), !snapshot.isMerged else {
+        guard let snapshot = draft(id), !snapshot.isMerged, snapshot.syncError == nil, snapshot.conflict == nil else {
+            if let snapshot = draft(id), !snapshot.isMerged {
+                publishProblems[id] = snapshot.syncError ?? (snapshot.conflict != nil ? "Resolve the conflict before continuing." : nil)
+            }
             publishing.remove(id)
             return
         }

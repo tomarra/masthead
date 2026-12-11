@@ -162,7 +162,10 @@ enum WriteStyler {
         // Pictures: a line that's only an image, or an image pair's HTML, becomes a card.
         for token in tokens where valid(token.range) {
             if isActive(token.range) {
-                if token.kind == .image { dim(text, token.range) }
+                if token.kind == .image, token.range.length >= 2,
+                   string.substring(with: NSRange(location: token.range.location, length: 2)) == "![" {
+                    dim(text, NSRange(location: token.range.location, length: 2))
+                }
                 continue
             }
             switch token.kind {
