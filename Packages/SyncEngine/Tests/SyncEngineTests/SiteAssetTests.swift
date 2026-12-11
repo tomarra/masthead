@@ -20,25 +20,56 @@ struct SiteAssetTests {
         #expect(!SiteChores.allowedAssetPath("images/posts/../../_config.yml"))
         #expect(!SiteChores.allowedAssetPath("images/posts/nested/a.webp"))
         #expect(SiteChores.allowedAssetPath("images/posts/a.webp"))
+        #expect(!SiteChores.allowedAssetPath("images/posts/stray.png"))
+        #expect(SiteChores.allowedDeletionPath("images/posts/stray.png"))
+        #expect(!SiteChores.allowedDeletionPath("images/posts/.."))
         let remote = InMemoryGitHub()
         await #expect(throws: SiteChores.AssetProblem.self) {
             try await SiteChores(remote: remote).applyAssets(additions: [], deletions: ["assets/Tom_Arra_Resume.pdf"], expectedHead: "old")
         }
         #expect(remote.calls.isEmpty)
     }
+
+    @Test func assetsPRKeepsAssetsTitleUntilCombinedWithAnotherChore() async throws {
+        let remote = InMemoryGitHub(main: [
+            "assets/Tom_Arra_Resume.pdf": "%PDF-old",
+            "images/headshot.webp": String(decoding: Data("RIFF0000WEBP".utf8), as: UTF8.self),
+            "_config.yml": "title: Old\n",
+        ])
+        let chores = SiteChores(remote: remote)
+        let head1 = try #require(remote.head("main"))
+        let first = try await chores.applyAssets(
+            additions: [FileAddition(path: "assets/Tom_Arra_Resume.pdf", contents: Data("%PDF-new".utf8))],
+            deletions: [], expectedHead: head1
+        )
+        #expect(first.pullRequest.title == "chore: update site assets")
+
+        let head2 = try #require(remote.head(first.pullRequest.headRef))
+        let second = try await chores.applyAssets(
+            additions: [FileAddition(path: "images/headshot.webp", contents: Data("RIFF1111WEBP".utf8))],
+            deletions: [], expectedHead: head2
+        )
+        #expect(second.pullRequest.title == "chore: update site assets")
+
+        let combined = try await chores.apply(.init(headline: "Update title", title: "chore: update site settings", paths: ["_config.yml"]) { _ in
+            ["_config.yml": "title: New\n"]
+        })
+        #expect(combined.pullRequest.title == SiteChores.combinedTitle)
+    }
 }
 
 extension SiteAssetTests {
     @Test func referenceScanIncludesPagesConfigurationAndStyles() async throws {
         let source = InventorySource(files: [
-            "_posts/a.md": "hero.webp", "_pages/about.md": "page.webp",
+            "_posts/a.md": "hero.webp 100% {{ site.url }} My%20Photo.webp", "_pages/about.md": "page.webp",
             "_config.yml": "config.webp", "_sass/site.scss": "style.webp",
-            "images/posts/hero.webp": "", "images/posts/page.webp": "",
+            "images/posts/hero.webp": "", "images/posts/My Photo.webp": "", "images/posts/page.webp": "",
             "images/posts/config.webp": "", "images/posts/style.webp": "", "images/posts/unused.webp": ""
         ])
         let inventory = try await SiteAssetInventory.load(source: source, head: "snapshot")
-        #expect(inventory.images.count == 5)
-        #expect(inventory.referenced.count == 4)
+        #expect(inventory.images.count == 6)
+        #expect(inventory.referenced.count == 5)
+        #expect(inventory.referenced.contains("images/posts/My Photo.webp"))
         #expect(!inventory.referenced.contains("images/posts/unused.webp"))
         await #expect(throws: GitHubError.self) {
             try await SiteAssetInventory.load(source: InventorySource(files: source.files, missingBlob: "_pages/about.md"), head: "snapshot")

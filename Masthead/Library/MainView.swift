@@ -74,7 +74,6 @@ private struct SplitView: View {
                             SiteTextMaintenanceView(maintenance: site, page: sitePage)
                         }
                     }
-                    .id(sitePage)
                 } else {
                     ContentUnavailableView("Nothing Selected", systemImage: "gearshape.2",
                                            description: Text("Pick tags, pages, settings or images to manage."))

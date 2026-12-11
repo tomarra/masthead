@@ -1,3 +1,4 @@
+import EditorKit
 import SwiftUI
 import UniformTypeIdentifiers
 import GitHubKit
@@ -32,6 +33,7 @@ struct SiteAssetsView: View {
     @State private var alt = ""
     @State private var previewData: Data?
     @State private var previewProblem: String?
+    @State private var reuseProblem: String?
 
     var body: some View {
         let assets = visible
@@ -130,6 +132,7 @@ struct SiteAssetsView: View {
 
     private func openReuse(_ path: String) {
         alt = ""
+        reuseProblem = nil
         reusePath = path
     }
 
@@ -260,7 +263,7 @@ struct SiteAssetsView: View {
                         }
                     }
                 } footer: {
-                    if let problem { Text(problem).foregroundStyle(.red) }
+                    if let reuseProblem { Text(reuseProblem).foregroundStyle(.red) }
                     else { Text("Adds the image to the end of the draft.") }
                 }
             }
@@ -289,9 +292,10 @@ struct SiteAssetsView: View {
     private func addToDraft() {
         guard let id = reuseDraft, let draft = drafts.draft(id), !draft.isMerged else { return }
         let name = String(reusePath.dropFirst("images/posts/".count))
-        drafts.setText(draft.text + "\n\n" + PostImage.markdown(filename: name, alt: alt, caption: "") + "\n", for: id)
+        let block = PostImage.markdown(filename: name, alt: alt, caption: "")
+        drafts.setText(MarkdownEditorProxy.appendingBlock(block, to: draft.text), for: id)
         drafts.flushSaves()
-        if let error = drafts.saveProblems[id] { problem = error } else { reusePath = "" }
+        if let error = drafts.saveProblems[id] { reuseProblem = error } else { reusePath = "" }
     }
 
     private static func image(_ data: Data) -> Image? {

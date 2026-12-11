@@ -21,6 +21,15 @@ final class SiteMaintenance {
     /// Bumped after each committed edit or merge, so screens reread their files.
     private(set) var revision = 0
 
+    /// Uncommitted edits in Manage Site › Pages and Settings, kept across screen switches.
+    struct SettingsEdits {
+        let base: String
+        let settings: [String: String]
+        let social: [SiteConfiguration.SocialLink]
+    }
+    var pageEdits: [String: String] = [:]
+    var settingsEdits: SettingsEdits?
+
     let chores: SiteChores?
     let source: (any PostSource)?
     let remote: (any DraftRemote)?
@@ -131,14 +140,21 @@ final class SiteMaintenance {
             pullRequest = result.pullRequest
             revision += 1
             problem = nil
-            return true
-        } catch { problem = error.localizedDescription; return false }
+        } catch {
+            problem = Self.describe(error)
+            return false
+        }
+        isWorking = false
+        await refresh()
+        return true
     }
 
     static func describe(_ error: any Error) -> String {
         switch error {
         case let error as CSpellDictionary.Problem: error.localizedDescription
         case let error as SiteChores.NothingToCommit: error.localizedDescription
+        case let error as SiteChores.AssetProblem: error.localizedDescription
+        case let error as ReviewedEditProblem: error.localizedDescription
         case GitHubError.staleHead: "Other changes kept landing on the maintenance PR. Try again."
         default: Session.describe(error)
         }

@@ -203,6 +203,28 @@ struct DraftSyncTests {
         #expect(!result.isDirty)
     }
 
+    @Test("An edit whose base read failed after branch creation still detects conflicts on retry")
+    func editRetryChecksMainForConflict() async throws {
+        let path = "_posts/2025-10-22-Race.md"
+        let original = "---\nlayout: post\ntitle: Race\ndate: 2025-10-22\n---\n\nOriginal.\n"
+        let github = InMemoryGitHub(main: [path: original])
+        let newerOnMain = original.replacingOccurrences(of: "Original.", with: "Updated on web.")
+        _ = github.push(to: "main", set: [path: newerOnMain])
+
+        var edit = Draft.editing(path: path, text: original, now: Self.now)
+        edit.text = original.replacingOccurrences(of: "Original.", with: "Local edit.")
+
+        github.failures["blob \(path)"] = URLError(.timedOut)
+        let first = await syncer(github).sync(edit)
+        #expect(first.remote != nil)
+        #expect(first.remote?.path == nil)
+        #expect(first.syncError != nil)
+
+        let second = await syncer(github).sync(first)
+        #expect(second.conflict?.text == newerOnMain)
+        #expect(github.files(on: try #require(second.remote?.branch))[path] == newerOnMain)
+    }
+
     // MARK: Other devices
 
     @Test("A clean draft takes newer text from GitHub; one with edits is left for the conflict check")

@@ -336,6 +336,48 @@ struct DraftPublishingTests {
         #expect(edit.editing?.path == published.remote?.path)
     }
 
+    @Test("Edits typed after a manual merge on GitHub with auto-merge off become an edit of the published post")
+    func editsAfterManualMergeWithoutAutoMerge() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Manual Merge", in: drafts, id)
+        await drafts.sync(id)
+        await drafts.publish(id, keepDate: false, mergeWhenGreen: false)
+        let published = try #require(drafts.draft(id))
+        let head = try #require(published.remote?.headOid)
+        _ = try await github.mergePullRequest(number: 101, commitTitle: "feat: Manual Merge (#101)", sha: head)
+        let typed = published.text + "Post-merge sentence.\n"
+        drafts.setText(typed, for: id)
+
+        await drafts.refresh()
+        let live = try #require(drafts.draft(id))
+        #expect(live.isMerged)
+        #expect(live.text == published.text)
+        let edit = try #require(drafts.drafts.first { $0.id != id })
+        #expect(edit.text == typed)
+        #expect(edit.editing?.path == published.remote?.path)
+    }
+
+    @Test("Publishing actions do not merge when pre-action sync detects a conflict")
+    func mergeStopsWhenSyncFailsWithConflict() async throws {
+        let (drafts, github, _) = DraftsTests.drafts()
+        let id = drafts.create(.post)
+        DraftsTests.titled("Conflict Merge", in: drafts, id)
+        await drafts.sync(id)
+        await drafts.publish(id, keepDate: false, mergeWhenGreen: false)
+        let published = try #require(drafts.draft(id))
+        let branch = try #require(published.remote?.branch)
+        let path = try #require(published.remote?.path)
+        let theirHead = github.push(to: branch, set: [path: published.text + "From iPad.\n"])
+        github.setChecks(Publisher.requiredChecks.enumerated().map { Self.run($0.offset, $0.element, .success) }, on: theirHead)
+        drafts.setText(published.text + "From Mac.\n", for: id)
+
+        await drafts.merge(id)
+        #expect(github.pull(101)?.state == .open)
+        #expect(drafts.draft(id)?.conflict != nil)
+        #expect(drafts.publishProblems[id] != nil)
+    }
+
     @Test("A spelling failure lists the word, and Add to Dictionary commits it to the branch")
     func dictionary() async throws {
         let cspell = "{\n  \"words\": [\n    \"alpha\"\n  ]\n}\n"
